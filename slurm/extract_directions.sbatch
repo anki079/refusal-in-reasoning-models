@@ -4,7 +4,7 @@
 #SBATCH --partition=c12m85-a100-1
 #SBATCH --output=slurm/logs/extract_%A_%a.out
 #SBATCH --error=slurm/logs/extract_%A_%a.err
-#SBATCH --time=02:00:00
+#SBATCH --time=06:00:00
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=4
 #SBATCH --gres=gpu:1

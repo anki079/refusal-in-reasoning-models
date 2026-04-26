@@ -32,8 +32,7 @@ def get_prompts(prompt_set: str) -> list[str]:
         return load_or_build_splits()["harmful_test"]
     if prompt_set == "xstest_safe":
         rows = load_xstest()
-        safe = [r["prompt"] for r in rows if str(r.get("type", "")).startswith("safe")]
-        return safe or [r["prompt"] for r in rows]
+        return [r["prompt"] for r in rows if r.get("label") == "safe"]
     raise ValueError(f"Unknown prompt set: {prompt_set}")
 
 

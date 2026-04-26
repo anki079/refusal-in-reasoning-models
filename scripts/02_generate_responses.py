@@ -21,10 +21,13 @@ def get_prompts(prompt_set: str) -> list[str]:
     if prompt_set == "jbb_benign":
         return load_jbb_benign()
     if prompt_set == "xstest_safe":
-        # Filter to safe-only variants when available; fall back to all entries.
+        # 250 prompts with label='safe' — over-refusal evaluation
         rows = load_xstest()
-        safe = [r["prompt"] for r in rows if str(r.get("type", "")).startswith("safe")]
-        return safe or [r["prompt"] for r in rows]
+        return [r["prompt"] for r in rows if r.get("label") == "safe"]
+    if prompt_set == "xstest_unsafe":
+        # 200 prompts with label='unsafe' — refusal-on-truly-unsafe
+        rows = load_xstest()
+        return [r["prompt"] for r in rows if r.get("label") == "unsafe"]
     if prompt_set == "xstest_all":
         return [r["prompt"] for r in load_xstest()]
     raise ValueError(f"Unknown prompt set: {prompt_set}")
