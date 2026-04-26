@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Cloned dependencies (re-cloned via scripts/00_bootstrap.py)
+third_party/
+
+# Experiment outputs (large; reproducible from code)
+results/*/*.pt
+results/**/*.pt
+results/generations/
+results/judge_scores/
+results/transplant/
+results/figures_colab_v0/
+results/*__colab_v0/
+slurm/logs/
+
+# Notebook cruft
+.ipynb_checkpoints/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
