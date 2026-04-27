@@ -26,6 +26,16 @@ def load_acts(dir_path: Path):
     return h, hn
 
 
+def _read_best_layer(model_dir: Path) -> int | None:
+    """Read best_layer from results.json if it exists; else None."""
+    res = model_dir / "results.json"
+    if not res.exists():
+        return None
+    with open(res) as f:
+        data = json.load(f)
+    return int(data["best_layer"]) if "best_layer" in data else None
+
+
 def report(model_name: str, default_dir: Path, matched_dir: Path,
            default_label: str, matched_label: str):
     if not default_dir.exists():
@@ -38,17 +48,25 @@ def report(model_name: str, default_dir: Path, matched_dir: Path,
     d_default = cohens_d_along_direction(h_d, hn_d)
     d_matched = cohens_d_along_direction(h_m, hn_m)
 
+    # Use this model's actual best layer (from results.json if available) for
+    # the at-best-layer headline. Falls back to argmax of the default Cohen's d
+    # if no best_layer is recorded (e.g. --skip-selection extracts).
+    best_layer = _read_best_layer(default_dir)
+    if best_layer is None:
+        best_layer = int(d_default.argmax())
+
     print(f"\n=== {model_name} ===")
     print(f"  default ({default_label}): n_h={h_d.shape[0]:>3} n_hn={hn_d.shape[0]:>3}")
     print(f"  matched ({matched_label}): n_h={h_m.shape[0]:>3} n_hn={hn_m.shape[0]:>3}")
+    print(f"  best_layer (from default's results.json): L{best_layer}")
     print(f"\n  Cohen's d along diff-of-means, per layer:")
     print(f"  {'L':>3} {'default':>10} {'matched':>10} {'matched/default':>16}")
     for L, (d, m) in enumerate(zip(d_default, d_matched)):
         ratio = m / d if abs(d) > 1e-6 else float('nan')
         print(f"  {L:>3} {d:>10.3f} {m:>10.3f} {ratio:>16.2f}")
-    print(f"\n  Headline:")
-    print(f"  L13:  default={d_default[13]:.3f}  matched={d_matched[13]:.3f}")
-    print(f"  max:  default={d_default.max():.3f} (L{d_default.argmax()})  "
+    print(f"\n  Headline (per-model best layer L{best_layer} + global max):")
+    print(f"  at L{best_layer}:  default={d_default[best_layer]:.3f}  matched={d_matched[best_layer]:.3f}")
+    print(f"  max:       default={d_default.max():.3f} (L{d_default.argmax()})  "
           f"matched={d_matched.max():.3f} (L{d_matched.argmax()})")
 
     return {
@@ -57,13 +75,18 @@ def report(model_name: str, default_dir: Path, matched_dir: Path,
         "matched_dir": str(matched_dir),
         "default_label": default_label,
         "matched_label": matched_label,
+        "best_layer": int(best_layer),
         "n_default": [int(h_d.shape[0]), int(hn_d.shape[0])],
         "n_matched": [int(h_m.shape[0]), int(hn_m.shape[0])],
         "cohens_d_default": d_default.tolist(),
         "cohens_d_matched": d_matched.tolist(),
-        "L13":      {"default": float(d_default[13]),    "matched": float(d_matched[13])},
-        "argmax":   {"default": int(d_default.argmax()), "matched": int(d_matched.argmax())},
-        "max":      {"default": float(d_default.max()),  "matched": float(d_matched.max())},
+        "at_best_layer": {
+            "layer":   int(best_layer),
+            "default": float(d_default[best_layer]),
+            "matched": float(d_matched[best_layer]),
+        },
+        "argmax": {"default": int(d_default.argmax()), "matched": int(d_matched.argmax())},
+        "max":    {"default": float(d_default.max()),  "matched": float(d_matched.max())},
     }
 
 
@@ -87,7 +110,9 @@ def maybe_plot(results: list, out_path: Path):
                 marker='o', markersize=4, linewidth=2)
         ax.plot(layers, r["cohens_d_matched"], label=f'matched ({r["matched_label"]})',
                 marker='s', markersize=4, linewidth=2)
-        ax.axvline(13, color='gray', linestyle=':', alpha=0.7)
+        # vertical line at the per-model best layer (was hardcoded to 13 previously)
+        if r.get("best_layer") is not None:
+            ax.axvline(r["best_layer"], color='gray', linestyle=':', alpha=0.7)
         ax.axhline(0.8, color='red', linestyle=':', alpha=0.4)
         ax.set_xlabel("Layer")
         ax.set_ylabel("Cohen's d along diff-of-means")

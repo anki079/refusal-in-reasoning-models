@@ -42,8 +42,9 @@ def main():
                    help="Model to transplant INTO")
     p.add_argument("--source-direction", required=True,
                    help="Path to .pt direction file (typically results/<model>/best_direction.pt)")
-    p.add_argument("--source-tag", default="instruct_L13",
-                   help="Short label for this direction, used in output paths")
+    p.add_argument("--source-tag", default="instruct_best",
+                   help="Short label for this direction, used in output paths. Set to e.g. "
+                        "'instruct_L19_lastfull' to record which extraction the source came from.")
     p.add_argument("--prompt-set", required=True,
                    choices=["jbb_harmful", "xstest_safe", "harmful_test"])
     p.add_argument("--layers", type=int, nargs="+", default=DEFAULT_LAYERS)

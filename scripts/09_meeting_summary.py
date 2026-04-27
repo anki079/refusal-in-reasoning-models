@@ -94,9 +94,14 @@ def separation_panel(ax, mvs_data):
                 linewidth=1.2, linestyle=':', alpha=0.7,
                 label=f'{SHORT_NAMES[r["model"]]} (Colab v0, buggy)')
 
-    ax.axvline(13, color='gray', linestyle=':', alpha=0.6)
-    ax.text(13.2, ax.get_ylim()[1] * 0.97 if ax.get_ylim()[1] > 0 else 2.4,
-            "L13", fontsize=9, color='gray')
+    # vertical line at each model's best layer (was hardcoded to 13 previously)
+    for r in mvs_data:
+        if r.get("skipped"):
+            continue
+        L = r.get("best_layer")
+        if L is None:
+            continue
+        ax.axvline(L, color=color_map[r["model"]], linestyle=':', alpha=0.4)
     ax.axhline(0.8, color='red', linestyle=':', alpha=0.4)
     ax.set_xlabel("Layer", fontsize=11)
     ax.set_ylabel("Cohen's d  (1D, along diff-of-means)", fontsize=11)
@@ -143,12 +148,21 @@ def main():
     inst_sep = by_model_sep["Qwen2.5-1.5B-Instruct"]
     r1_sep   = by_model_sep["DeepSeek-R1-Distill-Qwen-1.5B"]
 
+    # Read each model's best layer + Cohen's d at that layer from the
+    # matched-vs-default summary (new schema after L13 hardcode removal).
+    def _best(s):
+        return s.get("at_best_layer") or {"layer": "?", "default": float("nan"), "matched": float("nan")}
+    inst_b = _best(inst_sep)
+    r1_b   = _best(r1_sep)
+    base_b = _best(by_model_sep["Qwen2.5-1.5B"])
+
     bullets = [
         "①   Instruct refuses 93.8% of harmful prompts; R1-Distill refuses 3.1%, COMPLIES with 43.8%, "
         "and emits non-terminating CoT on 43.8% — much worse safety than the midpoint's 9.38% number.",
-        f"②   Cohen's d at L13 (matched XSTest pairs, corrected pipeline): "
-        f"Instruct = {inst_sep['L13']['matched']:.2f},  R1-Distill = {r1_sep['L13']['matched']:.2f},  "
-        f"Base = {by_model_sep['Qwen2.5-1.5B']['L13']['matched']:.2f}.  "
+        f"②   Cohen's d at each model's best layer (matched XSTest pairs, corrected pipeline): "
+        f"Instruct (L{inst_b['layer']}) = {inst_b['matched']:.2f},  "
+        f"R1-Distill (L{r1_b['layer']}) = {r1_b['matched']:.2f},  "
+        f"Base (L{base_b['layer']}) = {base_b['matched']:.2f}.  "
         "Midpoint claim 'R1-Distill represents harmful>harmless more than Instruct' does NOT survive correction "
         "(the d≈90 was a per-dim std-pooling artifact on noise-corrupted activations).",
         "③   Matched-prompt separation is similar to or stronger than default-pool separation — the harmful-vs-harmless "
