@@ -69,7 +69,11 @@ def main():
     model_name = MODEL_NAMES[args.target]
     mw = RefusalModel(MODEL_PATHS[args.target])
 
-    base_out = TRANSPLANT_DIR / model_name / args.source_tag / args.prompt_set
+    # Output: results/transplant/<source_tag>/<prompt_set>/<L<layer>_a<alpha>_<sign>_<scale>>.json
+    # source_tag should encode both the configuration (e.g. user_end_canonical vs
+    # last_full_diagnostic) and any other distinguishing info needed for parallel
+    # configurations to coexist without collision.
+    base_out = TRANSPLANT_DIR / args.source_tag / args.prompt_set
     base_out.mkdir(parents=True, exist_ok=True)
 
     for layer in args.layers:
