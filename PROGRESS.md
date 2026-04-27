@@ -32,7 +32,7 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 
 **Currently running** (run `squeue -u $USER` for live state):
 - `174277_2` — R1-Distill last_full extract WITH selection (started ~21:00 EDT 2026-04-26; ~6h total wall-clock)
-- `174242` — R1-Distill jbb_harmful generation (incrementally writing 100 prompts × 8192 tokens; check the JSON length for live count)
+- `174242` — R1-Distill jbb_harmful generation (incrementally writing 100 prompts × 8192 tokens)
 
 ---
 
