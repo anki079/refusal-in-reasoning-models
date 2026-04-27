@@ -7,6 +7,5 @@
   "ablation_all_layers": false,
   "is_deepseek": false,
   "n_layers": 28,
-  "user_end_marker": "<|im_end|>",
-  "skipped_selection": true
+  "user_end_marker": "<|im_end|>"
 }

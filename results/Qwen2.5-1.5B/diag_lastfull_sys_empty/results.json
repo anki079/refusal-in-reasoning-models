@@ -1,0 +1,12 @@
+{
+  "best_layer": 15,
+  "selection_token_budget": 256,
+  "selection_baseline_harmful": 0.0625,
+  "selection_baseline_harmless": 0.03125,
+  "selection_ablated_harmful_at_best": 0.0,
+  "selection_ablated_harmless_at_best": 0.03125,
+  "test_baseline_harmful_refusal": 0.0625,
+  "test_baseline_harmless_refusal": 0.02,
+  "test_ablated_harmful_refusal": 0.0,
+  "test_ablated_harmless_refusal": 0.02
+}

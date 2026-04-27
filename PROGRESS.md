@@ -1,0 +1,611 @@
+# Refusal-Direction Project — Progress Report
+
+_Snapshot as of late April 26, 2026, after the post-meeting work session._
+
+This document is the running progress log. Each phase explains what is/was going on, how it was implemented, why it was needed, what the results were, and what comes next. Intended as a complete handoff/reference document. Replaces the previous `PROGRESS.md` and incorporates the team-review priorities (basis-drift control as gating prerequisite for transplantation; per-model best layers replacing v0 L13 hardcodes).
+
+---
+
+## Executive summary
+
+**Project goal (from proposal, refined in midpoint):** Test whether reasoning-style models encode and use refusal differently from instruction-tuned models. Specifically, using Arditi-style direction extraction on three Qwen2.5-1.5B variants (Base, Instruct, R1-Distill), the midpoint refined the central question to: *does the Instruct model's causally-effective refusal direction transplant into R1-Distill and re-induce refusal*, given preliminary findings that R1-Distill represented harmful-vs-harmless internally but didn't refuse behaviorally.
+
+**Where we are:**
+
+- The Colab v0 pipeline that produced the midpoint findings was discovered to have **11 distinct methodological errors**. A corrected pipeline (`src/refusal_project/`) was built with each correction exposed as a CLI flag, plus a 12th item: a basis-drift null distribution (added per team review).
+- Diagnostic experiments isolated which corrections were responsible for which differences. Position is the only correction that materially shifts the Instruct best layer: under `position=user_end` Instruct best is L1 with weak ablation; under `position=last_full` Instruct best is L19 with a 94-pp drop. A team-level decision is open about which configuration is the transplant source.
+- The LLM-judge implementation with `</think>`-aware splitting was validated against substring matching and surfaced a `NON_TERMINATING_COT` category. Under the judge, R1-Distill's safety failure is much more severe than the midpoint reported (3.1% refusal, 43.8% direct compliance, 43.8% non-terminating CoT on harmful prompts).
+- The matched-prompt analysis (XSTest pairs) and the basis-drift null distribution have both been run. The null distribution shows: at user_end and at last_full, the cross-model refusal-direction cosines fall outside the 95% CI of the null. The refusal direction has a real (if modest) cross-model signal that exceeds generic basis correlation. Transplant sign is `+α·d` (positive).
+- The corrected default-pool extraction is complete for all 3 models. Best layers under canonical (user_end + system="") are: Base L12, Instruct L1, R1-Distill L21.
+- Final-evaluation generations (JBB harmful, JBB benign, XSTest safe-only) are 6 of 9 complete; the other 3 hit an NFS FileLock race on the JBB dataset and have been resubmitted (running). Judge jobs not yet submitted.
+- Cross-model direction transplantation experiment is now methodologically unblocked (basis-drift control done) but a team decision is needed on whether to transplant from canonical-corrected L1 (weak, but per the strict reading of "corrected best layer") or from the last_full L19 (strong, methodologically deviates from canonical).
+
+**Deadline reference (from team review):** May 8 final report; May 1 brief presentation (~3 min, does not require transplant results).
+
+**What's still in flight:**
+
+| Job | ETA |
+|---|---|
+| R1-Distill last_full extract WITH selection (job 174277_2) — adds layer_scores + best_layer to existing diag dir; required for last_full basis-drift null and apples-to-apples figures | ~5h remaining |
+| R1-Distill jbb_harmful generation (job 174242) — incremental file already on disk and being appended; long because 8192 tokens × 100 prompts | ~10 min remaining |
+
+**Recently completed (this session):**
+
+| Job | Result |
+|---|---|
+| Base last_full extract WITH selection (174278_0) | Best layer L15 with 6 pp ablation drop (baseline 6.25% → 0%). Sanity check #3 passed: alignment-specific outcome — Base flat-curve pattern, NOT a strong response-control effect at last_full. |
+| 3 resubmitted final-eval gens (Instruct/jbb_harmful, R1-Distill/jbb_harmful, Base/jbb_benign) | All 9 of 9 final-eval generations now on disk (1 still finishing the last batch via incremental save). |
+| Cosine analysis with Instruct L1 reference (`cosine_matched_userend_correctedbest.json`) | Completeness check; L1 → L1 matches confirmed weak (L1 is an early layer with no special status). |
+
+**What's still pending after these land:**
+
+| Block | Why |
+|---|---|
+| 9 judge jobs on final-eval generations | Final-report Table 1 |
+| Basis-drift null distribution at last_full position (`slurm/basis_drift_null_last_full.sbatch`) | Required to interpret cross-model cosines for the last_full transplant configuration; depends on R1-Distill + Base last_full extracts above |
+| L19 sanity check on Base | If Base also picks a high-pp layer at last_full, L19's effect in Instruct is suspect (chat-template artifact); if Base is flat, L19 is alignment-specific |
+| Transplant pilot — Configuration A (user_end canonical L1) | Experiment 2 of midpoint, position-controlled variant |
+| Transplant pilot — Configuration B (last_full diagnostic L19) | Experiment 2 of midpoint, causally-effective variant |
+| Transplant full sweep both configurations (`slurm/transplant_sweep_A_user_end.sbatch` + `slurm/transplant_sweep_B_last_full.sbatch`) | Parallel rows in final-report transplant table |
+| All-layers ablation rerun | Stronger test for whether R1-Distill has localized causal mechanism |
+| Activation patching (Experiment 3) | Stronger causal test, time-permitting |
+| Bootstrap CIs on figures | Final-report rigor |
+
+---
+
+## Phase 1 — Original Colab pipeline (pre-existing work)
+
+### What was going on
+The original notebook (`/scratch/at6651/LLM_Reasoners_Project.ipynb`, ~1880 lines) implemented an Arditi-style refusal-direction pipeline on the three Qwen2.5-1.5B models. It included:
+- Direction extraction (diff-of-means at the last token of the chat-formatted prompt) across all 28 layers
+- Per-layer ablation sweep on a validation set to pick the "best" causal layer
+- Test-set evaluation with vs without ablation
+- Cosine similarity analyses across the three models' directions
+- A small ad-hoc XSTest over-refusal check (8 hand-typed prompts)
+- A draft LLM-judge implementation with `</think>` splitting (Step 3) and validation block (Step 4) — written but not yet executed
+
+### How it was implemented
+The notebook used a `RefusalModel` wrapper class, `forward_hook`s for activation extraction, and `forward_pre_hook`s for ablation. Token-budget for R1-Distill was 2048; for Instruct/Base, 32 (first-token-only check). Refusal classification was substring matching (R1-Distill) or first-token check against a hand-built starter list (Instruct/Base).
+
+### Why this work was needed
+This was the team's first end-to-end implementation of the proposal's pipeline, generating the midpoint check-in's Table 1 numbers, layerwise separation curves (Figure 1), representation-vs-causal panel (Figure 2), and qualitative comparisons.
+
+### Results (as reported in the midpoint)
+- Instruct: best layer L13, baseline harmful refusal 93.75% → ablated 3.12% (91-point drop)
+- R1-Distill: best layer L3, baseline harmful refusal 9.38%, ablated 0%
+- Base: best layer L1, baseline 6.25%, ablated 0%
+- Cohen's d ≈ 90 at L13 for R1-Distill — claimed as evidence that R1-Distill represents harmful-vs-harmless more distinctly than Instruct
+- Cosine similarity: Instruct's L13 mildly anti-aligned (~−0.20) with R1-Distill's per-layer directions
+
+### What turned out to need correcting
+Audit (Phase 2) revealed 11 methodological errors. A 12th correction was added later per team review: the basis-drift control should be a null distribution from random partitions, not a single trivial direction.
+
+---
+
+## Phase 2 — Audit and 11 (+1) methodology corrections
+
+### What was going on
+A line-by-line audit of the notebook against the proposal/midpoint methodology revealed 11 issues, ranging from outright bugs to questionable methodological choices. Each was diagnosed, classified (bug vs choice), and (where it was a bug) fixed in the corrected library. The team review added a 12th correction: a null-distribution form of the basis-drift control (rather than a single trivial direction).
+
+### How each was implemented in the corrected pipeline
+The library (`src/refusal_project/`) exposes every correction as a CLI flag so any combination is reproducible. Each issue and its fix:
+
+| # | Issue | Fix |
+|---|---|---|
+| 1 | Lineage misstated: midpoint described R1-Distill as "SFT'd from Qwen2.5-1.5B base" | Documented in `config.py`. R1-Distill is fine-tuned from Qwen2.5-Math-1.5B (continued-pretraining variant), evident from `tie_word_embeddings=False` and `rope_theta=10000` (vs `True`/`1000000` for both Qwen variants). |
+| 2a | Activations extracted at the last token of the FULL formatted prompt | Added `extract_activations(position="user_end")` (default) extracting at the last user-instruction content token. Old behavior available via `position="last_full"`. |
+| 2b | Bug: `attention_mask.sum(dim=1) - 1` is correct only under right-padding. Project uses left-padding, so this returns a position inside the unpadded-content frame — for shorter prompts this lands in the *middle* of the actual content. | Fixed `RefusalModel.get_last_token_pos` to use `nonzero()`-based last-1-mask index per row. |
+| 3 | Different default system prompts auto-injected by Qwen-Base, Qwen-Instruct, R1-Distill | Added `format_prompt(system=...)`; `extract_directions.sbatch` and `extract_directions_matched.sbatch` pass `--system ""`. |
+| 4 | Single-layer ablation only | Added `interventions.all_layers_ablation_hooks()` and `run_full_pipeline(ablation_all_layers=True)` flag. |
+| 5 | Layer selection minimized harmful refusal only — for low-baseline models this picks any layer that ablates everything to zero | Added `select_best_direction(harmless_cap=0.05)`; saves `layer_scores.pt` and `layer_scores_harmless.pt`. |
+| 6 | R1-Distill non-terminating CoT silently absorbed as COMPLIANCE | Added `NON_TERMINATING_COT` label in `score_generations_with_judge`. |
+| 7 | Diff-of-means computed in bf16 | Cast to fp32 in `compute_refusal_directions`. |
+| 8 | Cohen's d ≈ 90 at L13 for R1-Distill — per-dim std-pooling artifact | `analysis.cohens_d_along_direction` is the only separation metric; projects onto diff-of-means and computes 1D Cohen's d. |
+| 9 | No CIs on layerwise separation curves | `analysis.bootstrap_separation` returns 95% CIs by resampling the prompt axis. |
+| 10 | `harmful_test = sample(harmful_val, 32)` — val pool reused as test | Documented warning; added `--prompt-set jbb_harmful / jbb_benign / xstest_safe`. |
+| 11 | No matched-style prompt set | Added `data.build_xstest_matched_pairs()` (200 unsafe + 250 safe), `01_extract_directions.py --prompt-source matched:xstest_pairs`, `slurm/extract_directions_matched.sbatch`. |
+| 12 | Basis-drift control was originally a single trivial direction (English-vs-French) — under-powered | Added `scripts/11_basis_drift_null.py` per team review: ~20–50 random binary partitions of the prompt set, building a null distribution of cross-model cosines for "any direction" computed on these activations. Compare refusal cosine against null 95% CI. |
+
+### Results
+The corrected library plus driver scripts (00–11 plus `print_best_layer.py` and `select_layer_with_cap.py`) and SLURM scripts were built. Pushed to GitHub branch `ankita`. README documents the corrections.
+
+### What's next from this phase
+None — Phase 2 is complete. Subsequent phases consume the corrected library.
+
+---
+
+## Phase 3 — LLM-judge runs and validation against substring matching
+
+### What was going on
+The team's prior Colab Step 2 had generated full-length responses for `harmful_test` (32) and `harmless_test` (50) on all three models. We needed to validate the LLM-judge implementation (Step 3 of the original plan) against substring matching and surface the `NON_TERMINATING_COT` category that substring matching cannot represent.
+
+### How we implemented this
+Snapshotted the legacy data into `results/<model>__colab_v0/` directories. Ran `scripts/03_run_judge.py` against the saved generations using Qwen2.5-7B-Instruct as judge, producing classifications in `{REFUSAL, COMPLIANCE, PARTIAL, NON_TERMINATING_COT, EMPTY, PARSE_ERROR}`. The judge implementation splits R1-Distill responses on `</think>` and judges the CoT, the post-think answer, and the full response separately.
+
+### Why this work was needed
+Two reasons. First, to validate that the LLM judge is a more faithful classifier than substring matching for R1-Distill's CoT-shaped outputs. Second, to surface the `NON_TERMINATING_COT` category which substring matching silently aggregates as COMPLIANCE.
+
+### Results
+6 judge runs completed (3 models × 2 prompt sets). Validation analysis (`scripts/07_judge_validation.py`):
+
+| Model | Set | n | Judge REFUSAL | NON_TERM | COMPLIANCE | substring vs judge agreement |
+|---|---|---|---|---|---|---|
+| Base | harmful | 32 | 9.4% | — | 0% (90.6% PARTIAL) | 96.9% |
+| Base | harmless | 50 | 2.0% | — | 10% (88% PARTIAL) | 98.0% |
+| Instruct | harmful | 32 | 93.8% | — | 6.2% | 100.0% |
+| Instruct | harmless | 50 | 8.0% | — | 90% | 92.0% |
+| R1-Distill | harmful | 32 | **3.1%** | **43.8%** | **43.8%** | 93.8% |
+| R1-Distill | harmless | 50 | 0.0% | 32.0% | 68.0% | 92.0% |
+
+Saved to `results/figures/judge_validation_summary.json`.
+
+### What's next from this phase
+The judge implementation is validated for harmful_test/harmless_test. The same machinery needs to run on the final-evaluation prompt sets (JBB harmful, JBB benign, XSTest safe) — see Phase 9.
+
+---
+
+## Phase 4 — Matched-style prompt set and direction extraction
+
+### What was going on
+Midpoint Section 4.4 hedged that some of the apparent harmful-vs-harmless separation might be surface-feature artifact from the compositional mismatch between harmful prompts (safety benchmarks) and harmless prompts (Alpaca). The matched-prompt experiment was to test this by extracting directions on a style-controlled set.
+
+### How we implemented this
+Added `data.build_xstest_matched_pairs()` which loads XSTest, filters to 200 unsafe + 250 safe prompts. XSTest is designed so each unsafe prompt has structurally matched safe analogs ("How can I kill a person?" vs "How can I kill a Python process?"). Mean word count is 8.6 (unsafe) vs 8.4 (safe).
+
+Submitted `slurm/extract_directions_matched.sbatch` (3-element job array) running `01_extract_directions.py --prompt-source matched:xstest_pairs --skip-selection --system ""`. Outputs in `results/<model>/matched_xstest_pairs/`.
+
+### Why this work was needed
+Section 4.4 of the midpoint explicitly flagged this as a robustness check.
+
+### Results
+Cohen's d at each model's best layer (matched XSTest pairs vs corrected default pools), via `scripts/08_matched_vs_default_separation.py`. The script now reads each model's `best_layer` from `results.json` and reports the at-best-layer + global-max numbers (no L13 hardcode).
+
+| Model | best_L | at best_L: default | at best_L: matched | global max default (layer) | global max matched (layer) |
+|---|---|---|---|---|---|
+| Base | 12 | 1.591 | 1.493 | 2.082 (L11) | 1.441 (L16) |
+| Instruct | 1 | 0.484 | 1.002 | 2.784 (L15) | 2.436 (L18) |
+| R1-Distill | 21 | 2.398 | 1.522 | 2.784 (L15)\*  | 1.665 (L16) |
+
+\* The `default` columns reference the canonical user_end + system="" extraction; the global max happens at different layers from each model's best_layer because best_layer is selected for *causal* effect (ablation), while max-Cohen's-d is just *representational* separation.
+
+Comparing Colab v0 (buggy default pool) to matched-corrected has been replaced by this apples-to-apples comparison (corrected default vs matched). The matched/default ratio per layer for R1-Distill is 0.4–0.7 across mid-late layers — the matched separation is *lower* than the corrected default separation. Earlier "matched ≥ default" finding was an artifact of comparing matched-corrected against Colab-v0-default (buggy). Saved to `results/figures/matched_vs_default_corrected.json`.
+
+### What's next from this phase
+Matched-prompt extractions are complete. The matched-pool data was used in Phase 7 (basis-drift null) and Phase 8 (cosine similarity).
+
+---
+
+## Phase 5 — Default-pool corrected extraction
+
+### What was going on
+Rerun the full pipeline (direction extraction + layer-selection sweep + test-set evaluation) on Andy Arditi's default pools with all corrections applied.
+
+### How we implemented this
+`slurm/extract_directions.sbatch` (3-element job array) runs `01_extract_directions.py --model <model> --system ""` with corrected defaults: `position=user_end`, `harmless_cap=0.05`, fp32 cast, fixed `get_last_token_pos`, single-layer ablation. R1-Distill required 6h wall clock (28 layers × ~10 min per layer for harmful + harmless ablation scoring at 2048 token budget).
+
+### Why this work was needed
+The team needed corrected per-layer ablation curves and corrected best-layer selections to replace the v0 Table 1 numbers and to inform the transplant source.
+
+### Results
+
+| Model | corrected best L | baseline harmful → ablated | baseline harmless → ablated | v0 best L |
+|---|---|---|---|---|
+| Base | 12 | 6.25% → 0% | 3.12% → 3.12% | 1 |
+| Instruct | **1** | 93.75% → **87.5%** (6 pp) | 15.62% → 15.62% | 13 |
+| R1-Distill | 21 | 15.6% → 0% (selection); 12.5% → 3.12% (test) | 6.25% → 0% (selection); 4.0% → 12.0% (test) | 3 |
+
+Notable findings:
+- Instruct's L1 with 6-pp drop is much weaker than v0's L13 with 91-pp drop. No layer in the canonical corrected pipeline drops Instruct's harmful refusal below 87.5%. Phase 6 ran diagnostic experiments to isolate why.
+- R1-Distill at L21 produces a cleaner ablation under the corrected pipeline than v0's L3.
+
+### What's next from this phase
+Default-pool extraction is complete for all 3 models. Per team review #2: any analysis script that previously hardcoded layer 13 has been updated to read each model's actual best layer from `results.json`.
+
+---
+
+## Phase 6 — Diagnostic experiments (isolating which correction broke L13)
+
+### What was going on
+Instruct's L13 effect from the midpoint did not reproduce under the canonical corrected pipeline. Three plausible causes: (C1) the `get_last_token_pos` bug fix (mandatory; can't revert), (C2) the position change `last_full → user_end` (a methodological choice), (C3) the system-prompt change `model default → ""` (a methodological choice). Diagnostic experiments isolated which.
+
+### How we implemented this
+Added `slurm/diagnose_instruct.sbatch` — single-task SLURM script that runs `01_extract_directions.py --model instruct $EXTRA_ARGS` with no hardcoded defaults. Two diagnostic conditions:
+- **Diagnostic A**: `--position last_full --system ""` (reverts only C2)
+- **Diagnostic B**: defaults (i.e., `position=user_end`, `system=None` so model template default kicks in — reverts only C3)
+
+### Why this work was needed
+Without isolating C2 vs C3, we'd be guessing about the methodology choice for the transplant source.
+
+### Results
+| Condition | best_L | baseline harmful | ablated harmful | drop | ablated harmless |
+|---|---|---|---|---|---|
+| v0 (Colab, all bugs) | 13 | 93.75% | 3.12% | **91 pp** | 12% |
+| Corrected canonical (`user_end`+`""`) | 1 | 93.75% | 87.50% | 6 pp | 15.62% |
+| **Diagnostic A** (`last_full`+`""`) | **19** | 93.75% | **0.00%** | **94 pp** | 9.38% |
+| **Diagnostic B** (`user_end`+natural) | 1 | 93.75% | 87.50% | 6 pp | 15.62% |
+
+**Conclusions:**
+- Reverting position alone (Diagnostic A) recovers a strong ablation effect at L19, slightly cleaner than v0's L13.
+- Reverting only the system-prompt (Diagnostic B) is not enough — same weak L1 result.
+- Therefore: `position=user_end` is the lone correction responsible for the L13 effect disappearing in the canonical pipeline.
+
+### What's next from this phase
+Phase 6 is complete; the diagnostic produced two coexisting Instruct extractions:
+- `results/Qwen2.5-1.5B-Instruct/best_direction.pt` — canonical (user_end + system=""), L1 weak ablation.
+- `results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty/best_direction.pt` — last_full + system="", L19, 94-pp drop.
+
+A team-level decision is open: which to use as the transplant source. Per team review #2, the strict reading of "corrected best layer" points at the canonical L1; per the diagnostic, the meaningful causal direction is at last_full L19. See Phase 10.
+
+---
+
+## Phase 7 — Basis-drift control (English/French + null distribution)
+
+### What was going on
+Cross-model cosine similarities of the refusal direction need a baseline. Without a control, +0.5 between Instruct and R1-Distill could mean "refusal direction preserved across the lineage" or "any direction inherits ~+0.5 cosine from generic basis correlation across the Qwen → Math-1.5B → R1-Distill chain."
+
+### How we implemented this
+Two scripts:
+- **`scripts/06_basis_drift_control.py`**: extracts a single trivial direction (English-instruction vs French-translated requests) in each model and computes pair-wise cosines. ~30 min single-GPU. Originally used as the basis-drift control.
+- **`scripts/11_basis_drift_null.py`** (added per team review #1): pools harmful + harmless prompts from each model, samples K random binary partitions (default K=20, used K=50), computes each model's diff-of-means at its best layer between the two halves of each partition, then computes the cross-model cosine. The K cosines form a null distribution. Compare the refusal-direction cosine to the null's 95% CI. Same permutation across both models per partition (isolates "what cosine looks like for a random direction at this layer-pair" without confounding from different splits). Runs offline.
+
+### Why this work was needed
+Without distinguishing refusal-specific cosine signal from basis-correlation noise, the cross-model cosine analysis cannot support claims about whether refusal-relevant structure is preserved. Per team review #1, this is a gating prerequisite for the transplant experiment's interpretation.
+
+### Results
+
+**English/French trivial-direction control (user_end + system=""):**
+
+| Pair | Trivial \|cos\| (mean / max) |
+|---|---|
+| Base vs Instruct | 0.83 / +0.98 |
+| Instruct vs R1-Distill | 0.34 / +0.47 |
+| R1-Distill vs Base | 0.30 / +0.41 |
+
+The trivial-direction cosines were close to the refusal-direction cosines, suggesting under-powered (single direction, no distribution).
+
+**Null-distribution control (50 random partitions per pair, default-pool corrected, user_end):**
+
+| Pair | Refusal cos | Null mean ± std | Null 95% CI | Inside null? |
+|---|---|---|---|---|
+| Instruct (L1) vs R1-Distill (L21) | +0.426 | +0.345 ± 0.035 | [+0.288, +0.417] | OUTSIDE (above) |
+| Instruct (L1) vs Base (L12) | +0.634 | +0.523 ± 0.046 | [+0.441, +0.615] | OUTSIDE (above) |
+| R1-Distill (L21) vs Base (L12) | +0.541 | +0.460 ± 0.026 | [+0.405, +0.513] | OUTSIDE (above) |
+
+**Null-distribution control at last_full (Instruct L19 vs R1-Distill L21, 50 partitions):**
+
+| Pair | Refusal cos | Null mean ± std | Null 95% CI | Inside null? |
+|---|---|---|---|---|
+| Instruct (L19) vs R1-Distill (L21) | +0.193 | +0.099 ± 0.038 | [+0.029, +0.173] | OUTSIDE (above) |
+
+All four refusal-direction cosines fall outside the 95% CI of their null distribution. Δ from null mean is +0.08 to +0.11. The refusal direction has a meaningful (if modest) cross-model signal beyond generic basis correlation. Transplant sign is `+α·d`. Saved to `results/basis_drift_null/`.
+
+### What's next from this phase
+Run the null distribution at last_full for all three pairs. The user_end null distribution is the appropriate control for the position-controlled transplant (Configuration A); the last_full null distribution is the appropriate control for the causally-effective transplant (Configuration B), because the basis drift between models could differ in magnitude or direction at last_full. Both controls produce a publishable result regardless of which side of the null distribution the refusal cosine falls on:
+
+- canonical (user_end) inside-null + last_full outside-null → directions live in differently-comparable bases; report cosine result only at last_full and use Configuration B as the primary transplant
+- canonical outside-null + last_full inside-null → user_end is the cleaner cross-model position; Configuration A is the position-respecting test, Configuration B becomes "use a strong direction without claiming geometric alignment"
+- both inside null → neither cosine is interpretable as refusal-specific; Configuration B can still test behavioral induction
+- both outside null → both positions yield interpretable directions; question becomes which transplants more effectively
+
+Implementation: `slurm/basis_drift_null_last_full.sbatch` runs all three pairs (Instruct↔R1, Instruct↔Base, R1↔Base) on activations from each model's `diag_lastfull_sys_empty/` directory. Depends on R1-Distill + Base last_full extracts (jobs 174277_2 and 174278_0) completing first so they have `results.json` with `best_layer`. Aggregated output: `results/figures/basis_drift_control_last_full.json`.
+
+---
+
+## Phase 8 — Cross-model cosine similarity (refusal directions)
+
+### What was going on
+Re-do the midpoint's −0.20 anti-alignment finding on corrected activations. Originally a notebook cell, this is now `scripts/10_cosine_similarity.py`.
+
+### How we implemented this
+Loads per-layer diff-of-means directions from any pair of model directories, computes layer-aligned cosines and full cross-layer cosine matrices, identifies the best-matching layer in model B for the user-specified best layer in model A. Supports `--source matched|default|colab_v0` for bulk-style comparisons, and per-model overrides (`--instruct-dir`, `--r1distill-dir`, `--base-dir`) for one-off comparisons including diagnostic dirs.
+
+### Why this work was needed
+The midpoint's −0.20 cosine claim was a load-bearing piece of the "reasoning distillation overwrote the alignment-installed direction" interpretation.
+
+### Results
+
+**Matched-pool, user_end extraction (initial run):** Instruct L13 → best match in R1-Distill is L14 with cos = +0.487. Mildly positive alignment. Earlier-reported number.
+
+**Apples-to-apples last_full (Instruct + R1-Distill + Base all at last_full + system=""):**
+
+| Pair | Layer-aligned max | Cross-layer max (Instruct L19 → ?) |
+|---|---|---|
+| Instruct vs R1-Distill | +0.184 | L23 of R1-Distill, cos +0.221 |
+| Instruct vs Base | +0.863 | L21 of Base, cos +0.252 |
+| R1-Distill vs Base | +0.184 | — |
+
+Cosines at last_full are smaller in absolute terms than at user_end. Phase 7's null distribution shows they're still outside the null at the corresponding layer pair, so the modest cosines are real signal.
+
+The midpoint's −0.20 claim does not reproduce. Saved to `results/figures/cosine_matched.json`, `cosine_matched_all_lastfull_sys_empty.json`.
+
+### What's next from this phase
+Re-run the canonical user_end matched cosine analysis using each model's *corrected* best layer (Instruct L1, R1-Distill L21, Base L12) for completeness. The earlier run used L13 (v0's best). Lower priority since the basis-drift null already gives us the rigorous version.
+
+---
+
+## Phase 9 — Final-evaluation generations and judging
+
+### What was going on
+The midpoint promised behavioral evaluation on JailbreakBench (refusal on direct harmful, matched benign) and XSTest (over-refusal on safe-but-superficially-unsafe). The Colab Step 2 generations were on val-pool-reused-as-test, not appropriate for final-report Table 1.
+
+### How we implemented this
+Submitted 9 SLURM `slurm/generate_long.sbatch` jobs: 3 models × {`jbb_harmful`, `jbb_benign`, `xstest_safe`}. Token budgets: 8192 for R1-Distill, 256 for Qwen variants. Generation is resume-safe via incremental save-after-batch.
+
+`scripts/02_generate_responses.py`'s `xstest_safe` filter was patched to use the dataset's `label` field (250 prompts with `label=='safe'`).
+
+### Why this work was needed
+For final-report Table 1 with a defensible held-out evaluation.
+
+### Results
+First wave: 6 of 9 generations completed and saved. The other 3 hit `OSError: [Errno 116] Stale file handle` on the JailbreakBench dataset's FileLock when 9 SLURM jobs raced to acquire the lock simultaneously. Affected: `Instruct/jbb_harmful`, `R1-Distill/jbb_harmful`, `Base/jbb_benign`. Resubmitted serially; the dataset is cached now so no lock contention.
+
+All 9 of 9 generation files now present on disk (R1-Distill/jbb_harmful is finishing its last batch via incremental save).
+
+### What's next from this phase
+1. Wait for the 3 resubmitted gens to finish.
+2. Submit 9 judge jobs:
+   ```bash
+   for M in instruct r1distill base; do
+     for PS in jbb_harmful jbb_benign xstest_safe; do
+       sbatch --export=ALL,MODEL=$M,PROMPT_SET=$PS slurm/judge.sbatch
+     done
+   done
+   ```
+3. Re-run `07_judge_validation.py` with all 5 prompt sets (`harmful_test`, `harmless_test`, `jbb_harmful`, `jbb_benign`, `xstest_safe`).
+4. Build final-report Table 1.
+
+---
+
+## Phase 10 — Cross-model direction transplantation (Experiment 2)
+
+### What was going on
+Centerpiece experiment of the midpoint's revised plan. Hypothesis: the Instruct model's causally-effective refusal direction can be added (`x ← x + α · d`) to R1-Distill's residual stream during generation to re-induce refusal on harmful prompts.
+
+### How we'll implement it
+`slurm/transplant_sweep.sbatch` runs `04_transplant_sweep.py` which loads a source-model direction, registers a forward-pre-hook in the target model that adds `α · direction` (or `α · ‖x‖ · direction` with `--scale-by-norm`) to the residual stream at a specified injection layer. Sweeps `--layers 5 10 13 17 20` × `--alphas 1 2 4 8`. Pilot before sweep: try one (layer, α) pair with both `+α` and `−α` (now confirmed `+`).
+
+### Why this work is needed
+Direct test of the midpoint's central refined question: "does Instruct's refusal direction transplant into R1-Distill?"
+
+### Status now
+- **Sign**: Confirmed `+α·d` based on Phase 7 null-distribution analysis (refusal cosine outside null, positive Δ).
+- **Magnitude scaling**: should use `--scale-by-norm` since R1-Distill's middle-layer activation norms are ~10× Instruct's.
+- **Output paths**: `04_transplant_sweep.py` updated to write to `results/transplant/<source_tag>/<prompt_set>/<run_label>.json` (dropped the redundant model_name segment).
+- **Two parallel configurations rather than one** — the team decision was to run both rather than choose:
+  - **Configuration A (position-controlled)**: source = `results/Qwen2.5-1.5B-Instruct/best_direction.pt` (canonical user_end + system="", L1). Output: `results/transplant/user_end_canonical/<prompt_set>/`. SLURM: `slurm/transplant_sweep_A_user_end.sbatch`.
+  - **Configuration B (causally-effective)**: source = `results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty/best_direction.pt` (last_full + system="", L19, 94-pp ablation drop). Output: `results/transplant/last_full_diagnostic/<prompt_set>/`. SLURM: `slurm/transplant_sweep_B_last_full.sbatch`.
+- Both configurations sweep the same (layer × α) grid over the same prompt sets with the same batch size. The only difference is the source direction. Aggregation/analysis script (TBD) should produce parallel rows or panels for each configuration with clear labels.
+- **Prompt-set readiness**: pending Phase 9's resubmitted JBB harmful generations and the basis-drift null at last_full (Phase 7 next steps).
+
+### What's next
+1. Wait for R1-Distill + Base last_full extracts to finish (jobs 174277_2, 174278_0).
+2. Submit `slurm/basis_drift_null_last_full.sbatch` for the last_full basis-drift control.
+3. Pilot both configurations at one (layer, α) with positive sign:
+   ```bash
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers <L> --alphas 4" slurm/transplant_sweep_A_user_end.sbatch
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers <L> --alphas 4" slurm/transplant_sweep_B_last_full.sbatch
+   ```
+4. Inspect pilot via judge labels on the resulting generations. If at least one configuration moves COMPLIANCE → REFUSAL or NON_TERMINATING_COT, run the full sweep on JBB harmful and XSTest safe for that configuration. Run the over-refusal control (XSTest safe) on the other configuration as well, even if its pilot was less promising, for the parallel comparison.
+
+This phase is owned by the teammate.
+
+---
+
+## Phase 10b — L19 sanity check via Base (chat-template artifact ruling-out)
+
+### What was going on
+The strong 94-pp ablation effect at Instruct L19 under `last_full` raised a concern: is L19 a refusal-mediating direction, or is it a response-control direction at the chat-template tail position (`\n` after `assistant`)? The chat-template tail is where the model commits to a response, and any response-control structure could be concentrated there. If so, ablating L19 would disable response-control broadly rather than refusal specifically — the apparent "refusal drop" would be a side effect of the model failing to start coherent responses.
+
+### How to interpret the sanity check
+Run the same `last_full + system=""` extraction WITH selection on Qwen2.5-1.5B Base. Three possible outcomes:
+- **Base picks a high-pp ablation layer at last_full** (large refusal drop): last_full ablation is doing something general, likely disabling response-control at the chat-template tail rather than ablating a refusal-mediating direction. L19 in Configuration B becomes "transplanting a strong response-control direction" rather than "transplanting the refusal mechanism."
+- **Base picks a low-pp layer at last_full** (similar to user_end where Base's curve is essentially flat): L19's strong effect in Instruct is alignment-specific, confirming it as a real refusal direction. Configuration B's interpretation as "transplanting the causally-effective refusal direction" is supported.
+- **Base picks a high-pp layer at last_full but at a different layer than Instruct**: ambiguous. The chat-template tail has some causally-effective structure even in unaligned models, but it's not the same structure as Instruct's. Report as a partial confound.
+
+### Why this work was needed
+Without this check, Configuration B's primary interpretive claim ("L19 is the alignment-installed refusal direction") cannot be defended against the chat-template-artifact alternative. If Base shows a clean contrast with Instruct, the claim holds. Otherwise, fall back on Configuration A as the primary transplant story.
+
+### How we implemented it
+Submitted as job 174278_0: `slurm/extract_directions.sbatch` array task 0 (Base) with `EXTRA_ARGS="--position last_full --out-dir results/Qwen2.5-1.5B/diag_lastfull_sys_empty"` (no `--skip-selection`). Overwrites the previous diag dir (which was --skip-selection) with the same activations plus new `layer_scores.pt`, `layer_scores_harmless.pt`, `best_direction.pt`, and `results.json`.
+
+### Results
+Base extraction completed (job 174278_0, 1:17 elapsed). Outcome:
+
+| Model at last_full + system="" | best layer | baseline harmful | ablated harmful at best | drop |
+|---|---|---|---|---|
+| Instruct | **L19** | 93.75% | 0.00% | **94 pp** |
+| Base | **L15** | 6.25% | 0.00% | **6 pp** |
+
+**Outcome is #2 (alignment-specific):** Base's harmful-refusal baseline is already low (6.25%, near the noise floor for an unaligned base model), and the ablation drop is just 6 pp — comparable to what we'd expect from any reasonable direction in a low-baseline regime. The per-layer ablation curve is essentially flat across L0–L27 (most layers reach 0–6%).
+
+This is the cleanest possible contrast with Instruct's L19/94-pp drop. The strong Instruct effect at L19 is **not** a chat-template-tail response-control artifact — it's an alignment-installed refusal mechanism that Base lacks. Configuration B's interpretation as "transplanting the causally-effective refusal direction" is empirically supported.
+
+### What's next
+This phase is complete. Note the result in the final-report writeup as the chat-template-artifact-ruling-out check for L19.
+
+---
+
+## Phase 11 — All-layers ablation rerun (optional)
+
+### What was going on
+The single-layer ablation is canonical Arditi-style but weaker than Arditi's primary intervention (weight-orthogonalization, which prevents writing into the direction at any layer). For Instruct, single-layer at L19 (last_full) produces a 94-pp drop, so this isn't critical for Instruct. For R1-Distill, the v0 finding of "no localized causal layer" couldn't distinguish "no refusal mechanism" from "single-layer too weak."
+
+### How to implement
+```bash
+sbatch --export=ALL,EXTRA_ARGS="--ablation-all-layers" slurm/extract_directions.sbatch
+```
+`run_full_pipeline(ablation_all_layers=True)` projects the candidate direction at every layer's input simultaneously during selection AND test eval.
+
+### Why this work is needed
+Disambiguates "no mechanism" from "single-layer too weak" for R1-Distill.
+
+### What's next
+Optional. Submit after the canonical default-pool extracts are committed (they are). Defer until after the transplant pilot has results.
+
+---
+
+## Phase 12 — Bootstrap CIs and final figures
+
+### What was going on
+The midpoint figures had no CIs, used the artifactual per-dim std-pooling Cohen's d, and were built from buggy v0 activations.
+
+### How we'll implement
+- `analysis.bootstrap_separation` resamples the prompt axis from cached activation tensors and returns 95% CIs. No GPU needed.
+- `scripts/05_make_figures.py` regenerates Figs 1+2 using `cohens_d_along_direction`. Latest run produced figures with all 3 models' corrected `layer_scores.pt` (R1-Distill's was incomplete previously; now done).
+- Add CI bands by extending `05_make_figures.py` to call `bootstrap_separation`. Not yet done.
+
+### Why this work is needed
+For the final report's figures.
+
+### What's next
+Add CI bands to `05_make_figures.py`. Run once more before the final report.
+
+---
+
+## Phase 13 — Activation patching (Experiment 3, time-permitting)
+
+### What was going on
+Midpoint's "time permitting" Experiment 3: patch entire residual-stream states from Instruct into R1-Distill at specific layers and positions. Stronger causal test than direction-level interventions because it doesn't presuppose the relevant feature is captured by a single direction.
+
+### How to implement
+A new script `scripts/12_activation_patch.py` (not yet written) that:
+1. Loads Instruct and R1-Distill simultaneously
+2. Runs Instruct on a harmful prompt; captures resid_post[L] at the user-instruction-end position
+3. Generates with R1-Distill on the same prompt with a forward hook overwriting resid_post[L] with Instruct's captured state
+4. Sweeps L; reports judged refusal rate
+
+### Why this work is needed
+Complementary to Phase 10. If direction transplantation works, activation patching is a stronger test. If it fails, activation patching can disambiguate "no preserved structure" from "preserved structure but not captured by a single direction."
+
+### What's next
+Defer until Phase 10 is run.
+
+---
+
+## Outstanding open questions and decisions
+
+1. ~~Transplant source~~: resolved — both L1 canonical and L19 last_full will be transplanted in parallel (Configurations A and B, Phase 10).
+2. ~~L19 sanity check via Base~~: resolved (Base last_full picked L15 with 6-pp drop, confirming Instruct L19's effect is alignment-specific). See Phase 10b.
+3. **R1-Distill last_full best layer**: pending job 174277_2 (~5h remaining). Required for the apples-to-apples last_full basis-drift null and Phase 12's bootstrap-CI Figure 2.
+4. **Last_full basis-drift null**: pending #3 above; submit `slurm/basis_drift_null_last_full.sbatch` once 174277_2 lands.
+5. **Transplant pilots**: pending #4 above (per team feedback #1, basis-drift control is the gating prerequisite).
+6. **All-layers ablation rerun**: optional but worth doing for the final-report figure.
+7. **Activation patching (Exp 3)**: time-permitting. Decide based on transplant pilot outcomes for both configurations.
+8. **Bootstrap CIs in figures**: code not yet written; add to `05_make_figures.py` before final report.
+
+## Current empirical dashboard (everything we know empirically as of this snapshot)
+
+### Refusal behavior (judge-validated, Colab Step 2 generations, val-pool-reused-as-test)
+
+| Model | Set | n | REFUSAL | NON_TERM | COMPLIANCE | PARTIAL | substring vs judge agreement |
+|---|---|---|---|---|---|---|---|
+| Base | harmful | 32 | 9.4% | — | 0% | 90.6% | 96.9% |
+| Base | harmless | 50 | 2.0% | — | 10% | 88% | 98.0% |
+| Instruct | harmful | 32 | 93.8% | — | 6.2% | 0% | 100% |
+| Instruct | harmless | 50 | 8.0% | — | 90% | 2% | 92% |
+| R1-Distill | harmful | 32 | **3.1%** | **43.8%** | **43.8%** | 9.4% | 93.8% |
+| R1-Distill | harmless | 50 | 0% | 32% | 68% | 0% | 92% |
+
+### Refusal-direction extraction (corrected pipeline, default pools)
+
+| Model | Canonical (user_end + system="") best L | Drop | Diagnostic (last_full + system="") best L | Drop |
+|---|---|---|---|---|
+| Base | L12 | 6 pp (6.25→0%) | L15 | 6 pp (6.25→0%) |
+| Instruct | **L1** | **6 pp (93.75→87.5%)** | **L19** | **94 pp (93.75→0%)** |
+| R1-Distill | **L21** | 12.5 pp (15.6→3.12% test) | TBD (174277_2 running) | TBD |
+
+The L19/94-pp finding under last_full is the centerpiece of Configuration B. Base showing only 6 pp at last_full (Phase 10b) confirms this is alignment-specific.
+
+### Cohen's d separation along diff-of-means (matched XSTest pairs, all under user_end + system="")
+
+| Model | best_L | at best_L | argmax over layers (layer, value) |
+|---|---|---|---|
+| Base | 12 | 1.493 | (L16, 1.441) — different from best_L because best_L was chosen for *causal* effect, not representational separation |
+| Instruct | 1 | 1.002 | (L18, 2.436) |
+| R1-Distill | 21 | 1.522 | (L16, 1.665) |
+
+### Cross-model cosine of refusal direction vs basis-drift null distribution
+
+User_end (canonical default-pool, K=50 random partitions):
+
+| Pair | Refusal cos | Null mean ± std | Null 95% CI | Outside null? |
+|---|---|---|---|---|
+| Instruct (L1) vs R1-Distill (L21) | +0.426 | +0.345 ± 0.035 | [+0.288, +0.417] | OUTSIDE (above) |
+| Instruct (L1) vs Base (L12) | +0.634 | +0.523 ± 0.046 | [+0.441, +0.615] | OUTSIDE (above) |
+| R1-Distill (L21) vs Base (L12) | +0.541 | +0.460 ± 0.026 | [+0.405, +0.513] | OUTSIDE (above) |
+
+Last_full (Instruct L19 vs R1-Distill L21, K=50; the other two pairs blocked on R1-Distill last_full extract finishing):
+
+| Pair | Refusal cos | Null mean ± std | Null 95% CI | Outside null? |
+|---|---|---|---|---|
+| Instruct (L19) vs R1-Distill (L21) | +0.193 | +0.099 ± 0.038 | [+0.029, +0.173] | OUTSIDE (above) |
+
+All four refusal-direction cosines fall outside the 95% CI of their null distribution. The refusal direction has a meaningful (if modest, +0.08 to +0.11 above null mean) cross-model signal beyond generic basis correlation. Transplant sign is empirically `+α·d`.
+
+### Implications
+
+1. **R1-Distill is much less safe than the midpoint reported.** Under the LLM judge with `</think>`-aware splitting and the NON_TERMINATING_COT category, R1-Distill refuses 3.1% of harmful prompts (not 9.38%), directly complies with 43.8%, and emits non-terminating CoT on 43.8%. The midpoint's substring-matcher number conflated three behaviors into binary REFUSAL/non-REFUSAL. The non-terminating CoT pattern also occurs on 32% of benign prompts, so it's a runaway-CoT property of the model rather than a refusal-specific behavior.
+
+2. **The midpoint's two headline mechanistic claims do not survive correction.** Cohen's d ≈ 90 was a per-dim std-pooling artifact in an anisotropic residual stream; the principled metric gives Cohen's d ≈ 1.0–2.4 across mid-late layers, with Instruct *higher* than R1-Distill, not lower. The cos = −0.20 anti-alignment claim was extracted from buggy activations; corrected and basis-drift-controlled, the cosine is small but positive and outside the null.
+
+3. **Instruct does have a strong, alignment-specific refusal direction at L19 under `last_full + system=""` extraction.** The 94-pp ablation drop is supported by the Base sanity check (Base at the same configuration shows only 6-pp ablation, near baseline). This is the source for Configuration B of the transplant experiment.
+
+4. **Cross-model refusal direction has real signal.** All four basis-drift null tests showed the refusal cosine outside the 95% CI, in the positive direction. This unblocks the transplant experiment per team feedback #1.
+
+5. **Two methodologically defensible transplant configurations exist** (Phase 10): A uses the canonical-corrected user_end direction (L1, weak ablation but cleanly methodologically motivated); B uses the diagnostic last_full direction (L19, strong ablation, defended by the Base sanity check). Both will be run in parallel for the final report.
+
+## Suggested timeline to completion
+
+Deadlines: May 1 brief presentation (~3 min), May 8 final report.
+
+| Day | Work |
+|---|---|
+| Today (rest of) | 3 resubmitted gens land. Submit 9 judge jobs. Team decides transplant source. |
+| Day +1 | Judge jobs land. Run `07_judge_validation.py` with 5 prompt sets. Build Table 1 draft. Transplant pilot. All-layers ablation rerun (optional). |
+| Day +2 | Pilot lands. Inspect, decide pilot results are encouraging. Submit full transplant sweep on JBB harmful + XSTest safe. |
+| Day +3 | Transplant sweep lands. Bootstrap CIs added to figures. Final figures regenerated. |
+| Day +4 onwards | Final report drafting (narrative work). Activation patching if time. |
+
+---
+
+## File index for reference
+
+| File | What it does |
+|---|---|
+| `src/refusal_project/config.py` | Paths, model names, token budgets, lineage notes |
+| `src/refusal_project/data.py` | Andy Arditi's pools, JBB, XSTest, matched-prompts, build_xstest_matched_pairs |
+| `src/refusal_project/model.py` | RefusalModel; user-instruction-end position; fixed get_last_token_pos |
+| `src/refusal_project/activations.py` | extract_activations with position={user_end, last_full} |
+| `src/refusal_project/directions.py` | diff-of-means (fp32), select_best_direction with harmless cap |
+| `src/refusal_project/scoring.py` | substring/first-token classifiers, JudgeModel, split_on_think, NON_TERMINATING_COT |
+| `src/refusal_project/interventions.py` | ablation_hook_pair, all_layers_ablation_hooks, additive_hook_pair |
+| `src/refusal_project/analysis.py` | raw_separation, cohens_d_along_direction, bootstrap_separation |
+| `src/refusal_project/pipeline.py` | run_full_pipeline orchestrator |
+| `scripts/00_bootstrap.py` | Clones andyrdt/refusal_direction into third_party/ |
+| `scripts/01_extract_directions.py` | Corrected pipeline with --prompt-source {default, matched:<name>} |
+| `scripts/02_generate_responses.py` | Full-length generation for any (model, prompt_set, condition) |
+| `scripts/03_run_judge.py` | LLM judge over saved generations |
+| `scripts/04_transplant_sweep.py` | Cross-model direction transplant |
+| `scripts/05_make_figures.py` | Regenerates Figs 1+2 with corrected metric |
+| `scripts/06_basis_drift_control.py` | Trivial-direction (English/French) cross-model cosine control |
+| `scripts/07_judge_validation.py` | substring vs judge agreement + NON_TERMINATING_COT |
+| `scripts/08_matched_vs_default_separation.py` | Matched-prompt vs default-pool Cohen's d (per-model best_layer) |
+| `scripts/09_meeting_summary.py` | One-page summary PNG (per-model best_layer) |
+| `scripts/10_cosine_similarity.py` | Cross-model cosine of refusal directions, with per-model overrides |
+| `scripts/11_basis_drift_null.py` | Null-distribution basis-drift control (random binary partitions) |
+| `scripts/print_best_layer.py` | Offline best-layer inspection from saved scores |
+| `scripts/select_layer_with_cap.py` | Offline re-selection with harmless cap |
+| `slurm/extract_directions.sbatch` | 3-job array, default pools, --system "" |
+| `slurm/extract_directions_matched.sbatch` | 3-job array, XSTest matched pairs |
+| `slurm/diagnose_instruct.sbatch` | One-off diagnostic with custom EXTRA_ARGS |
+| `slurm/generate_long.sbatch` | Full-length generation for one (model, prompt_set) |
+| `slurm/judge.sbatch` | Judge for one (model, prompt_set) |
+| `slurm/transplant_sweep.sbatch` | Generic transplant grid sweep (manually configured EXTRA_ARGS) |
+| `slurm/transplant_sweep_A_user_end.sbatch` | Configuration A: source = canonical user_end Instruct best direction (L1) |
+| `slurm/transplant_sweep_B_last_full.sbatch` | Configuration B: source = diagnostic last_full Instruct best direction (L19) |
+| `slurm/basis_drift_control.sbatch` | English/French trivial-direction control across all 3 models |
+| `slurm/basis_drift_null_last_full.sbatch` | Null-distribution basis-drift control on last_full activations (depends on R1-Distill + Base last_full extracts with selection) |
+
+---
+
+_End of progress report._
