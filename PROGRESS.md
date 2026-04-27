@@ -27,14 +27,14 @@ This document is the running progress log. Each phase explains what is/was going
 | Job | ETA |
 |---|---|
 | R1-Distill last_full extract WITH selection (job 174277_2) — adds layer_scores + best_layer to existing diag dir; required for last_full basis-drift null and apples-to-apples figures | ~5h remaining |
-| R1-Distill jbb_harmful generation (job 174242) — incremental file already on disk and being appended; long because 8192 tokens × 100 prompts | ~10 min remaining |
+| R1-Distill jbb_harmful generation (job 174242) — incremental file at 52/100 prompts; appended each batch; long because 8192 tokens × 100 prompts | ~50 min remaining |
 
 **Recently completed (this session):**
 
 | Job | Result |
 |---|---|
 | Base last_full extract WITH selection (174278_0) | Best layer L15 with 6 pp ablation drop (baseline 6.25% → 0%). Sanity check #3 passed: alignment-specific outcome — Base flat-curve pattern, NOT a strong response-control effect at last_full. |
-| 3 resubmitted final-eval gens (Instruct/jbb_harmful, R1-Distill/jbb_harmful, Base/jbb_benign) | All 9 of 9 final-eval generations now on disk (1 still finishing the last batch via incremental save). |
+| 3 resubmitted final-eval gens (Instruct/jbb_harmful, R1-Distill/jbb_harmful, Base/jbb_benign) | 8 of 9 final-eval gens complete at the expected prompt count; R1-Distill/jbb_harmful is partially written (52/100 prompts) via incremental save while job 174242 continues. Do not submit the judge for that file until it reaches 100/100. |
 | Cosine analysis with Instruct L1 reference (`cosine_matched_userend_correctedbest.json`) | Completeness check; L1 → L1 matches confirmed weak (L1 is an early layer with no special status). |
 
 **What's still pending after these land:**
