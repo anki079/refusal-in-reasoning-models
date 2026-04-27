@@ -387,7 +387,6 @@ Direct test of the midpoint's central refined question: "does Instruct's refusal
    ```
 4. Inspect pilot via judge labels on the resulting generations. If at least one configuration moves COMPLIANCE → REFUSAL or NON_TERMINATING_COT, run the full sweep on JBB harmful and XSTest safe for that configuration. Run the over-refusal control (XSTest safe) on the other configuration as well, even if its pilot was less promising, for the parallel comparison.
 
-This phase is owned by the teammate.
 
 ---
 
