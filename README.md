@@ -42,7 +42,11 @@ slurm/                 # NYU Greene sbatch scripts (account/partition baked in)
   extract_directions_matched.sbatch # 3-job array, XSTest matched pairs
   judge.sbatch                      # one-shot, takes MODEL/PROMPT_SET via --export
   generate_long.sbatch              # one-shot full-length generation
-  transplant_sweep.sbatch           # transplant grid (currently sources from Instruct's best_direction.pt)
+  transplant_sweep_A_user_end.sbatch    # Configuration A: source = canonical user_end Instruct direction (L1)
+  transplant_sweep_B_last_full.sbatch   # Configuration B: source = diagnostic last_full Instruct direction (L19)
+  basis_drift_control.sbatch        # English/French trivial-direction control across all 3 models
+  basis_drift_null_last_full.sbatch # Null-distribution basis-drift control on last_full activations
+  diagnose_instruct.sbatch          # one-off Instruct extraction with custom EXTRA_ARGS
 
 results/               # all artifacts; v0 Colab outputs in *__colab_v0/ (gitignored)
 third_party/           # andyrdt/refusal_direction (cloned by 00_bootstrap; gitignored)
@@ -216,20 +220,23 @@ source of v0/corrected discrepancy on activations.
      done
    done
    ```
-8. **Direction-transplant pilot** — fix sign before full sweep. The cosine
-   analysis from v0 said Instruct's L13 was anti-aligned with R1-Distill's
-   directions, suggesting `−d` may be what induces refusal. Pilot one
-   `(layer, alpha)` pair both signs:
+8. **Direction-transplant pilot** — sign empirically resolved as `+α·d` from
+   the basis-drift null distribution (refusal cosines outside null in the
+   positive direction). Two parallel configurations: A sources from canonical
+   `user_end` Instruct direction (L1, weak ablation) as a position-controlled
+   robustness check; B sources from the diagnostic `last_full` direction
+   (L19, 94-pp ablation drop) as the causally-effective transplant. Pilot one
+   `(layer, alpha)` pair on each:
    ```bash
-   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 13 --alphas 4" slurm/transplant_sweep.sbatch
-   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 13 --alphas 4 --negate" slurm/transplant_sweep.sbatch
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 19 --alphas 4" slurm/transplant_sweep_A_user_end.sbatch
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 19 --alphas 4" slurm/transplant_sweep_B_last_full.sbatch
    ```
-   Note: edit `--source-tag instruct_L13` in `transplant_sweep.sbatch` to
-   match Instruct's corrected best layer (output of step 5).
-9. **Full transplant sweep** on the sign that induced refusal in the pilot:
+9. **Full transplant sweep** for both configurations:
    ```bash
-   sbatch --export=ALL,PROMPT_SET=jbb_harmful slurm/transplant_sweep.sbatch
-   sbatch --export=ALL,PROMPT_SET=xstest_safe slurm/transplant_sweep.sbatch  # over-refusal control
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful slurm/transplant_sweep_A_user_end.sbatch
+   sbatch --export=ALL,PROMPT_SET=xstest_safe slurm/transplant_sweep_A_user_end.sbatch  # over-refusal control
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful slurm/transplant_sweep_B_last_full.sbatch
+   sbatch --export=ALL,PROMPT_SET=xstest_safe slurm/transplant_sweep_B_last_full.sbatch
    ```
 10. **Replot** and finalize:
     ```bash

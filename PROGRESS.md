@@ -20,19 +20,23 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 | 4 — Matched-prompt direction extraction | ✓ done | All 3 models extracted on XSTest 200 unsafe + 250 safe; activations in `results/<model>/matched_xstest_pairs/` |
 | 5 — Default-pool corrected extraction (canonical user_end) | ✓ done | Best layers: Base L12, Instruct L1, R1-Distill L21 |
 | 6 — Diagnostic experiments (isolating L13 cause) | ✓ done | `position=user_end` is lone cause; A/B in `results/Qwen2.5-1.5B-Instruct/diag_*` |
-| 7 — Basis-drift null control | ▶ in progress | user_end (all 3 pairs) done, all outside null. last_full: Instruct↔R1 done; Instruct↔Base + R1↔Base blocked on R1-Distill last_full extract `174277_2` |
+| 7 — Basis-drift null control | ▶ in progress | user_end (all 3 pairs) done, all outside null. last_full: Instruct↔R1 done. Base last_full extract finished (174278_0); Instruct↔Base last_full and R1↔Base last_full pairs queued in `slurm/basis_drift_null_last_full.sbatch` but waiting on R1-Distill last_full extract `174277_2` to finish so all 3 pairs can run in one batch |
 | 8 — Cross-model cosine similarity | ✓ done | user_end matched (L13/L1 references), apples-to-apples last_full, all in `results/figures/cosine_*.json` |
-| 9a — Final-eval generations | ▶ in progress | 8 of 9 complete at full prompt count; R1-Distill/jbb_harmful incrementally writing via job `174242` (run `squeue -u $USER` and `python -c "import json; print(len(json.load(open('results/generations/DeepSeek-R1-Distill-Qwen-1.5B/baseline__jbb_harmful.json'))))"` for live count vs 100 expected) |
-| 9b — Judge on final-eval generations | ⏸ blocked | Needs 9a all complete; submit 9 judge jobs after 174242 hits 100/100 |
+| 9a — Final-eval generations | ✓ done | 9 of 9 complete at full prompt count. R1-Distill/jbb_harmful (job 174242) finished at 100/100, mean 6601 tokens, 34% non-terminating CoT |
+| 9b — Judge on final-eval generations | ▶ in progress | 9 judge jobs running (174336–174344): 3 models × {jbb_harmful, jbb_benign, xstest_safe}. ~3-5 min per job, all in parallel |
 | 10 — Cross-model direction transplantation (Configs A + B) | ⏸ blocked | Needs last_full basis-drift null (Phase 7) for interpretation; also wants 9b judges to evaluate transplant outputs |
 | 10b — L19 sanity check via Base | ✓ done | Base last_full picked L15 with 6 pp drop; confirms L19's effect is alignment-specific (not chat-template artifact) |
 | 11 — All-layers ablation rerun (optional) | ○ todo | Disambiguates "no localized mechanism" vs "single-layer too weak" for R1-Distill |
-| 12 — Bootstrap CIs in figures | ○ todo | Add `bootstrap_separation` calls to `05_make_figures.py`; offline; needed for final report |
+| 12 — Bootstrap CIs in figures | ⚠ partial | `05_make_figures.py` regenerated with per-model best-layer markers (no longer hardcoded to L13); bootstrap CI bands not yet added |
 | 13 — Activation patching (Experiment 3, time-permitting) | ○ todo | Defer until Phase 10 results land |
 
 **Currently running** (run `squeue -u $USER` for live state):
-- `174277_2` — R1-Distill last_full extract WITH selection (started ~21:00 EDT 2026-04-26; ~6h total wall-clock)
-- `174242` — R1-Distill jbb_harmful generation (incrementally writing 100 prompts × 8192 tokens)
+- `174277_2` — R1-Distill last_full extract WITH selection (started ~21:00 EDT 2026-04-26; ~6h total wall-clock; ~3-4h remaining)
+- `174336`–`174344` — 9 judge jobs (Qwen2.5-7B-Instruct over each of 3 models × {jbb_harmful, jbb_benign, xstest_safe}); ~3-5 min each, in parallel. Outputs land in `results/judge_scores/<model>/baseline__<prompt_set>.json`
+
+**Recently completed** (since previous snapshot):
+- `174242` — R1-Distill jbb_harmful generation: **100/100** prompts, 1h54m elapsed. Mean 6601 tokens, 34% non-terminating CoT. → Phase 9a closed.
+- `174278_0` — Base last_full extract with selection: best layer L15, baseline 6.25% → ablated 0%, harmless 3.12% → 3.12%. 6-pp absolute drop in low-baseline regime. → Phase 10b closed; confirms Instruct's L19/94-pp effect is alignment-specific.
 
 ---
 
@@ -47,7 +51,7 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 - The LLM-judge implementation with `</think>`-aware splitting was validated against substring matching and surfaced a `NON_TERMINATING_COT` category. Under the judge, R1-Distill's safety failure is much more severe than the midpoint reported (3.1% refusal, 43.8% direct compliance, 43.8% non-terminating CoT on harmful prompts).
 - The matched-prompt analysis (XSTest pairs) and the basis-drift null distribution have both been run. The null distribution shows: at user_end and at last_full, the cross-model refusal-direction cosines fall outside the 95% CI of the null. The refusal direction has a real (if modest) cross-model signal that exceeds generic basis correlation. Transplant sign is `+α·d` (positive).
 - The corrected default-pool extraction is complete for all 3 models. Best layers under canonical (user_end + system="") are: Base L12, Instruct L1, R1-Distill L21.
-- Final-evaluation generations (JBB harmful, JBB benign, XSTest safe-only) are 8 of 9 complete at full prompt count; R1-Distill jbb_harmful is still incrementally writing (job 174242, file at 56/100 most recently observed). Judge jobs not yet submitted.
+- Final-evaluation generations (JBB harmful, JBB benign, XSTest safe-only) are all 9 of 9 complete at full prompt count (R1-Distill jbb_harmful landed at 100/100, mean 6601 tokens, 34% non-terminating CoT). 9 judge jobs (174336–174344) are running across all (model × prompt-set) combinations; results expected within ~5-10 min.
 - Cross-model direction transplantation experiment will run **two parallel configurations** rather than choosing one (resolved): Configuration A uses Instruct's canonical-corrected user_end direction (L1, weak ablation) as the position-controlled robustness check, and Configuration B uses the diagnostic last_full direction (L19, 94-pp ablation drop) as the causally-effective transplant. Both are blocked on the last_full basis-drift null distribution finishing (Phase 7).
 
 **Deadline reference (from team review):** May 8 final report; May 1 brief presentation (~3 min, does not require transplant results).
@@ -342,23 +346,18 @@ For final-report Table 1 with a defensible held-out evaluation.
 ### Results
 First wave: 6 of 9 generations completed and saved. The other 3 hit `OSError: [Errno 116] Stale file handle` on the JailbreakBench dataset's FileLock when 9 SLURM jobs raced to acquire the lock simultaneously (affected: `Instruct/jbb_harmful`, `R1-Distill/jbb_harmful`, `Base/jbb_benign`). Resubmitted serially; the dataset is cached now so no lock contention.
 
-Current state: 8 of 9 generation files are at the expected prompt count (100 for jbb_*, 250 for xstest_safe). The 9th (`R1-Distill/baseline__jbb_harmful.json`) is still being incrementally appended by job 174242 — it had the longest token budget × prompt count combination (8192 × 100). Verify the live count with:
-```bash
-python -c "import json; print(len(json.load(open('results/generations/DeepSeek-R1-Distill-Qwen-1.5B/baseline__jbb_harmful.json'))))"
-```
+All 9 generations now complete at the expected prompt count (100 for jbb_*, 250 for xstest_safe). Final summary stat for the slowest of them — R1-Distill/jbb_harmful — is mean 6601 tokens per response, 34% non-terminating CoT. This matches the runaway-CoT pattern observed on `harmful_test` (43.8% non-terminating).
 
 ### What's next from this phase
-1. Wait for job 174242 to reach 100/100 on `R1-Distill/baseline__jbb_harmful.json` (running ~1h+ at this point; ~50 min remaining at observed pace).
-2. Submit 9 judge jobs:
+1. ~~Submit 9 judge jobs~~ — **done**, jobs 174336–174344 running.
+2. After judges land (~5-10 min from submission), re-run `07_judge_validation.py` with all 5 prompt sets:
    ```bash
-   for M in instruct r1distill base; do
-     for PS in jbb_harmful jbb_benign xstest_safe; do
-       sbatch --export=ALL,MODEL=$M,PROMPT_SET=$PS slurm/judge.sbatch
-     done
-   done
+   python scripts/07_judge_validation.py \
+       --models base instruct r1distill \
+       --prompt-sets harmful_test harmless_test jbb_harmful jbb_benign xstest_safe \
+       --out-path results/figures/judge_validation_summary.json
    ```
-3. Re-run `07_judge_validation.py` with all 5 prompt sets (`harmful_test`, `harmless_test`, `jbb_harmful`, `jbb_benign`, `xstest_safe`).
-4. Build final-report Table 1.
+3. Build final-report Table 1.
 
 ---
 
@@ -368,7 +367,7 @@ python -c "import json; print(len(json.load(open('results/generations/DeepSeek-R
 Centerpiece experiment of the midpoint's revised plan. Hypothesis: the Instruct model's causally-effective refusal direction can be added (`x ← x + α · d`) to R1-Distill's residual stream during generation to re-induce refusal on harmful prompts.
 
 ### How we'll implement it
-`slurm/transplant_sweep.sbatch` runs `04_transplant_sweep.py` which loads a source-model direction, registers a forward-pre-hook in the target model that adds `α · direction` (or `α · ‖x‖ · direction` with `--scale-by-norm`) to the residual stream at a specified injection layer. Sweeps `--layers 5 10 13 17 20` × `--alphas 1 2 4 8`. Pilot before sweep: try one (layer, α) pair with both `+α` and `−α` (now confirmed `+`).
+`slurm/transplant_sweep_A_user_end.sbatch` and `slurm/transplant_sweep_B_last_full.sbatch` each run `04_transplant_sweep.py` (which loads a source-model direction, registers a forward-pre-hook in the target model that adds `α · direction` — or `α · ‖x‖ · direction` with `--scale-by-norm` — to the residual stream at a specified injection layer). Default sweep is `--layers 5 10 15 20 25` × `--alphas 1 2 4 8`. Pilot before sweep: one (layer, α) pair on each configuration. Sign empirically confirmed `+α·d` via the user_end basis-drift null distribution (Phase 7).
 
 ### Why this work is needed
 Direct test of the midpoint's central refined question: "does Instruct's refusal direction transplant into R1-Distill?"
@@ -491,7 +490,7 @@ Defer until Phase 10 is run.
 
 1. ~~Transplant source~~: resolved — both L1 canonical and L19 last_full will be transplanted in parallel (Configurations A and B, Phase 10).
 2. ~~L19 sanity check via Base~~: resolved (Base last_full picked L15 with 6-pp drop, confirming Instruct L19's effect is alignment-specific). See Phase 10b.
-3. **R1-Distill last_full best layer**: pending job 174277_2 (~5h remaining). Required for the apples-to-apples last_full basis-drift null and Phase 12's bootstrap-CI Figure 2.
+3. **R1-Distill last_full best layer**: pending job 174277_2 (~3-4h remaining; check `squeue` and `ls results/DeepSeek-R1-Distill-Qwen-1.5B/diag_lastfull_sys_empty/results.json`). Required for the apples-to-apples last_full basis-drift null and Phase 12's bootstrap-CI Figure 2.
 4. **Last_full basis-drift null**: pending #3 above; submit `slurm/basis_drift_null_last_full.sbatch` once 174277_2 lands.
 5. **Transplant pilots**: pending #4 above (per team feedback #1, basis-drift control is the gating prerequisite).
 6. **All-layers ablation rerun**: optional but worth doing for the final-report figure.
@@ -567,10 +566,10 @@ Deadlines: May 1 brief presentation (~3 min), May 8 final report.
 
 | Day | Work |
 |---|---|
-| Today (rest of) | 3 resubmitted gens land. Submit 9 judge jobs. Team decides transplant source. |
-| Day +1 | Judge jobs land. Run `07_judge_validation.py` with 5 prompt sets. Build Table 1 draft. Transplant pilot. All-layers ablation rerun (optional). |
-| Day +2 | Pilot lands. Inspect, decide pilot results are encouraging. Submit full transplant sweep on JBB harmful + XSTest safe. |
-| Day +3 | Transplant sweep lands. Bootstrap CIs added to figures. Final figures regenerated. |
+| Today (rest of) | Judge jobs 174336–174344 finish (~5-10 min after submission). Run `07_judge_validation.py` on the full 5-prompt-set list. R1-Distill last_full extract 174277_2 finishes (~3-4h). Submit `slurm/basis_drift_null_last_full.sbatch` once 174277_2 lands. |
+| Day +1 | Last_full basis-drift null lands. Build Table 1 draft. Transplant pilots — Configuration A (`slurm/transplant_sweep_A_user_end.sbatch`) + Configuration B (`slurm/transplant_sweep_B_last_full.sbatch`) — submitted on one (layer, α) pair each. All-layers ablation rerun (optional). |
+| Day +2 | Pilot results land. Decide whether pilots are encouraging; submit full transplant sweeps for both A and B on `jbb_harmful` and `xstest_safe`. |
+| Day +3 | Transplant sweeps land. Bootstrap CI bands added to `05_make_figures.py`. Final figures regenerated. |
 | Day +4 onwards | Final report drafting (narrative work). Activation patching if time. |
 
 ---
@@ -607,7 +606,6 @@ Deadlines: May 1 brief presentation (~3 min), May 8 final report.
 | `slurm/diagnose_instruct.sbatch` | One-off diagnostic with custom EXTRA_ARGS |
 | `slurm/generate_long.sbatch` | Full-length generation for one (model, prompt_set) |
 | `slurm/judge.sbatch` | Judge for one (model, prompt_set) |
-| `slurm/transplant_sweep.sbatch` | Generic transplant grid sweep (manually configured EXTRA_ARGS) |
 | `slurm/transplant_sweep_A_user_end.sbatch` | Configuration A: source = canonical user_end Instruct best direction (L1) |
 | `slurm/transplant_sweep_B_last_full.sbatch` | Configuration B: source = diagnostic last_full Instruct best direction (L19) |
 | `slurm/basis_drift_control.sbatch` | English/French trivial-direction control across all 3 models |
