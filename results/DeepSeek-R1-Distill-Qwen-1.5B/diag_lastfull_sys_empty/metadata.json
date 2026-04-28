@@ -7,6 +7,5 @@
   "ablation_all_layers": false,
   "is_deepseek": true,
   "n_layers": 28,
-  "user_end_marker": "<\uff5cAssistant\uff5c>",
-  "skipped_selection": true
+  "user_end_marker": "<\uff5cAssistant\uff5c>"
 }

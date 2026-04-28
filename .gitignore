@@ -30,3 +30,4 @@ slurm/logs/
 .idea/
 *.swp
 .DS_Store
+PROGRESS-updated.md

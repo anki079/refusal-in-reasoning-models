@@ -21,11 +21,13 @@ from refusal_project.data import (
     load_or_build_splits, load_jbb_harmful, load_xstest,
 )
 
-# Default sweep over R1-Distill injection layers — five points roughly evenly
-# spaced across the 28-layer model. Pre-correction this list was [5, 10, 13, 17, 20]
-# with 13 included because v0 had identified L13 as Instruct's best layer; that
-# rationale no longer applies, so the spacing is now uniform every 5 layers.
-DEFAULT_LAYERS = [5, 10, 15, 20, 25]
+# Default sweep over R1-Distill injection layers — uniform every-5-layer spacing
+# across the 28-layer model PLUS L22 specifically because that is R1-Distill's
+# corrected last_full best layer (where its own selection picks the refusal-
+# mediating direction at last_full extraction). Including L22 lets the transplant
+# sweep test injection at R1-Distill's "natural" best site alongside the spread.
+# Pre-correction this list was [5, 10, 13, 17, 20] privileging v0's Instruct L13.
+DEFAULT_LAYERS = [5, 10, 15, 20, 22, 25]
 DEFAULT_ALPHAS = [1.0, 2.0, 4.0, 8.0]
 
 
