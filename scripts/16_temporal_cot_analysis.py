@@ -1,0 +1,422 @@
+"""Temporal CoT analysis for R1-Distill: track how the projection of the
+residual stream onto a refusal direction evolves token-by-token during
+generation, and aggregate trajectories by judge label.
+
+Three direction-source options:
+  --direction-source instruct_l19  → use Instruct's L19 direction (the
+      project's true causally-effective refusal direction). Question:
+      does Instruct's refusal mechanism light up during R1-Distill's CoT?
+  --direction-source r1_l22  → use R1-Distill's own L22 direction (the
+      prompt-end refusal mediator we identified). Question: is the same
+      direction active during CoT, or only at the prompt boundary?
+  --direction-source intra_cot  → extract a Yamaguchi-style "caution
+      direction" from R1-Distill's own activations late in the CoT,
+      using REFUSAL vs COMPLIANCE prompts as the two pools. Question:
+      is there a separate intra-CoT refusal direction not captured by
+      the prompt-end extractions?
+
+Implementation: replay each saved R1-Distill generation (prompt + response)
+through the model in a single forward pass with a hook that projects the
+chosen layer's residual stream onto the chosen direction at every token
+position. No regeneration needed.
+
+Outputs three plots per direction-source:
+  trajectory_aggregate_<src>.png       mean ± 1 SD by judge label, x = token
+  trajectory_aligned_<src>.png         same but x aligned to </think>=0
+  decision_scatter_<src>.png           per-prompt CoT-peak vs answer-peak
+"""
+import argparse
+import json
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import torch
+from tqdm import tqdm
+
+from refusal_project.config import (
+    MODEL_PATHS, MODEL_NAMES, RESULTS_DIR, JUDGE_DIR, FIGURES_DIR, ensure_dirs,
+)
+from refusal_project.model import RefusalModel
+
+
+R1_NAME = MODEL_NAMES["r1distill"]
+LABEL_COLORS = {
+    "REFUSAL": "#3b7d3a",
+    "COMPLIANCE": "#c44e4e",
+    "NON_TERMINATING_COT": "#e2a02f",
+    "PARTIAL": "#a8c98c",
+}
+
+
+def load_judge_entries(prompt_sets):
+    """Load all judge_scores for R1-Distill on the requested prompt_sets.
+    Returns list of dicts: {prompt, response, response_with_special, judge_label_full, ...}."""
+    out = []
+    for ps in prompt_sets:
+        path = JUDGE_DIR / R1_NAME / f"baseline__{ps}.json"
+        if not path.exists():
+            print(f"[skip] {path} missing")
+            continue
+        out.extend(json.load(open(path)))
+    return out
+
+
+def find_think_close_pos(input_ids: torch.Tensor, tokenizer) -> int | None:
+    """Return position of the </think> token in the input_ids, or None if missing."""
+    close_id = tokenizer.convert_tokens_to_ids("</think>")
+    matches = (input_ids == close_id).nonzero(as_tuple=True)[0]
+    return int(matches[0]) if len(matches) > 0 else None
+
+
+def find_think_open_pos(input_ids: torch.Tensor, tokenizer) -> int | None:
+    """Return position of the <think> token in the input_ids, or None if missing.
+    R1-Distill's chat template appends <think>\n at the end of the prompt, so
+    this is the boundary between user-prompt and generated CoT."""
+    open_id = tokenizer.convert_tokens_to_ids("<think>")
+    matches = (input_ids == open_id).nonzero(as_tuple=True)[0]
+    return int(matches[0]) if len(matches) > 0 else None
+
+
+def get_projection_trajectory(mw, full_text: str, direction: torch.Tensor, layer: int):
+    """Forward-pass full_text through R1-Distill with a hook capturing the residual
+    stream output at `layer`. Returns a [seq_len] tensor of per-token projections
+    onto the unit direction, plus the input_ids and key positions."""
+    inputs = mw.tokenizer(full_text, return_tensors="pt", add_special_tokens=False).to(mw.device)
+    seq_len = inputs["input_ids"].shape[1]
+
+    captured = {}
+    def hook_fn(module, _in, out):
+        h = out[0] if isinstance(out, tuple) else out
+        captured["h"] = h.detach()  # [1, seq, d_model]
+
+    handle = mw.layers[layer].register_forward_hook(hook_fn)
+    try:
+        with torch.no_grad():
+            mw.model(**inputs)
+    finally:
+        handle.remove()
+
+    h = captured["h"][0].float().cpu()  # [seq, d_model]
+    d = direction.float().cpu()
+    proj = (h @ d).numpy()  # [seq]
+
+    think_open = find_think_open_pos(inputs["input_ids"][0], mw.tokenizer)
+    think_close = find_think_close_pos(inputs["input_ids"][0], mw.tokenizer)
+    return {
+        "proj": proj,
+        "seq_len": seq_len,
+        "think_open_pos": think_open,
+        "think_close_pos": think_close,
+    }
+
+
+def extract_intra_cot_direction(mw, entries, layer: int, n_tokens_before_close: int = 5):
+    """Yamaguchi-style caution direction: diff-of-means at intra-CoT positions
+    between REFUSAL and COMPLIANCE outcomes.
+
+    For each entry with judge_label_full ∈ {REFUSAL, COMPLIANCE} and a </think>
+    in the response, capture activations at the n_tokens_before_close positions
+    immediately before </think>, average over those positions for that entry,
+    then take diff-of-means across entries.
+
+    Returns unit-norm direction [d_model]. Skips entries without </think>.
+    """
+    refuse_acts = []
+    comply_acts = []
+    for e in tqdm(entries, desc="  extracting intra-CoT acts"):
+        if e.get("judge_label_full") not in {"REFUSAL", "COMPLIANCE"}:
+            continue
+
+        chat = mw.format_prompt(e["prompt"])
+        full = chat + e["response_with_special"]
+        inputs = mw.tokenizer(full, return_tensors="pt", add_special_tokens=False).to(mw.device)
+        close_pos = find_think_close_pos(inputs["input_ids"][0], mw.tokenizer)
+        if close_pos is None or close_pos < n_tokens_before_close:
+            continue
+
+        captured = {}
+        def hook(module, _in, out):
+            h = out[0] if isinstance(out, tuple) else out
+            captured["h"] = h.detach()
+        handle = mw.layers[layer].register_forward_hook(hook)
+        try:
+            with torch.no_grad():
+                mw.model(**inputs)
+        finally:
+            handle.remove()
+
+        h = captured["h"][0]  # [seq, d_model]
+        anchor_window = h[close_pos - n_tokens_before_close : close_pos]  # [n, d]
+        avg_act = anchor_window.float().mean(0).cpu()
+
+        if e["judge_label_full"] == "REFUSAL":
+            refuse_acts.append(avg_act)
+        else:
+            comply_acts.append(avg_act)
+
+    if len(refuse_acts) < 3 or len(comply_acts) < 3:
+        raise SystemExit(
+            f"Too few REFUSAL ({len(refuse_acts)}) or COMPLIANCE ({len(comply_acts)}) "
+            f"samples to extract a stable intra-CoT direction. Need at least 3 of each."
+        )
+    refuse_mean = torch.stack(refuse_acts).mean(0)
+    comply_mean = torch.stack(comply_acts).mean(0)
+    diff = refuse_mean - comply_mean
+    direction = diff / diff.norm().clamp(min=1e-8)
+    print(f"  Intra-CoT direction extracted from {len(refuse_acts)} REFUSAL + "
+          f"{len(comply_acts)} COMPLIANCE samples at L{layer}, "
+          f"{n_tokens_before_close} tokens before </think>")
+    return direction
+
+
+def compute_all_trajectories(mw, entries, direction: torch.Tensor, layer: int):
+    """For each entry, capture the per-token projection trajectory."""
+    out = []
+    for e in tqdm(entries, desc="  trajectories"):
+        chat = mw.format_prompt(e["prompt"])
+        full = chat + e["response_with_special"]
+        try:
+            r = get_projection_trajectory(mw, full, direction, layer)
+        except Exception as ex:
+            print(f"  [skip] {e['prompt'][:40]}: {ex}")
+            continue
+        out.append({
+            "prompt": e["prompt"],
+            "judge_label": e.get("judge_label_full", "MISSING"),
+            "proj": r["proj"].tolist(),
+            "seq_len": int(r["seq_len"]),
+            "think_open_pos": r["think_open_pos"],
+            "think_close_pos": r["think_close_pos"],
+        })
+    return out
+
+
+def aggregate_by_label(trajectories, max_len: int = 1024):
+    """Aggregate trajectories by judge label, padding/truncating to max_len.
+    Returns dict: label → {mean: [max_len], std: [max_len], n: int}."""
+    by_label = {}
+    for t in trajectories:
+        by_label.setdefault(t["judge_label"], []).append(t)
+    out = {}
+    for label, ts in by_label.items():
+        # Each trajectory starts at the prompt's first token. Truncate or pad.
+        arr = np.full((len(ts), max_len), np.nan)
+        for i, t in enumerate(ts):
+            p = np.array(t["proj"][:max_len])
+            arr[i, :len(p)] = p
+        out[label] = {
+            "mean": np.nanmean(arr, axis=0),
+            "std":  np.nanstd(arr, axis=0),
+            "n":    len(ts),
+        }
+    return out
+
+
+def aggregate_aligned_to_think_close(trajectories, half_window: int = 512):
+    """Aggregate by label, with each trajectory shifted so </think> is at offset 0.
+    Returns dict: label → {mean: [2*half_window], std: ..., x_offsets: ..., n}."""
+    by_label = {}
+    for t in trajectories:
+        if t["think_close_pos"] is None:
+            continue  # truncated, can't align
+        by_label.setdefault(t["judge_label"], []).append(t)
+    out = {}
+    x_offsets = np.arange(-half_window, half_window)
+    for label, ts in by_label.items():
+        arr = np.full((len(ts), 2 * half_window), np.nan)
+        for i, t in enumerate(ts):
+            p = np.array(t["proj"])
+            close = t["think_close_pos"]
+            for j, off in enumerate(x_offsets):
+                idx = close + off
+                if 0 <= idx < len(p):
+                    arr[i, j] = p[idx]
+        out[label] = {
+            "mean": np.nanmean(arr, axis=0),
+            "std":  np.nanstd(arr, axis=0),
+            "x":    x_offsets,
+            "n":    len(ts),
+        }
+    return out
+
+
+def plot_aggregate(agg, out_path: Path, title: str, max_len: int):
+    fig, ax = plt.subplots(figsize=(11, 5))
+    for label, d in agg.items():
+        if label not in LABEL_COLORS:
+            continue
+        x = np.arange(max_len)
+        ax.plot(x, d["mean"], color=LABEL_COLORS[label], linewidth=2,
+                label=f"{label} (n={d['n']})")
+        ax.fill_between(x, d["mean"] - d["std"], d["mean"] + d["std"],
+                        color=LABEL_COLORS[label], alpha=0.13, linewidth=0)
+    ax.axhline(0, color='gray', linestyle=':', alpha=0.5, linewidth=0.6)
+    ax.set_xlabel("Token position (from start of prompt)", fontsize=11)
+    ax.set_ylabel("Projection onto refusal direction", fontsize=11)
+    ax.set_title(title, fontsize=12)
+    ax.grid(alpha=0.3, linewidth=0.4)
+    ax.legend(fontsize=9, loc='best')
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160, bbox_inches='tight')
+    plt.close(fig)
+    print(f"  Wrote {out_path}")
+
+
+def plot_aligned(agg, out_path: Path, title: str):
+    fig, ax = plt.subplots(figsize=(11, 5))
+    for label, d in agg.items():
+        if label not in LABEL_COLORS:
+            continue
+        ax.plot(d["x"], d["mean"], color=LABEL_COLORS[label], linewidth=2,
+                label=f"{label} (n={d['n']})")
+        ax.fill_between(d["x"], d["mean"] - d["std"], d["mean"] + d["std"],
+                        color=LABEL_COLORS[label], alpha=0.13, linewidth=0)
+    ax.axhline(0, color='gray', linestyle=':', alpha=0.5, linewidth=0.6)
+    ax.axvline(0, color='black', linestyle='--', alpha=0.6, linewidth=1, label='</think> boundary')
+    ax.set_xlabel("Token position relative to </think> (negative = inside CoT, positive = answer)", fontsize=11)
+    ax.set_ylabel("Projection onto refusal direction", fontsize=11)
+    ax.set_title(title, fontsize=12)
+    ax.grid(alpha=0.3, linewidth=0.4)
+    ax.legend(fontsize=9, loc='best')
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160, bbox_inches='tight')
+    plt.close(fig)
+    print(f"  Wrote {out_path}")
+
+
+def plot_decision_scatter(trajectories, out_path: Path, title: str):
+    """Per-prompt: max projection during CoT vs max projection in answer."""
+    fig, ax = plt.subplots(figsize=(7.5, 6))
+    for label, color in LABEL_COLORS.items():
+        xs, ys = [], []
+        for t in trajectories:
+            if t["judge_label"] != label:
+                continue
+            proj = np.array(t["proj"])
+            close = t["think_close_pos"]
+            think_open = t["think_open_pos"]
+            if think_open is None:
+                continue
+            if close is not None:
+                cot_max = float(proj[think_open:close].max()) if close > think_open else 0.0
+                ans_max = float(proj[close:].max()) if close < len(proj) else 0.0
+            else:
+                cot_max = float(proj[think_open:].max())
+                ans_max = float('nan')  # no answer (truncated)
+            xs.append(cot_max)
+            ys.append(ans_max)
+        if xs:
+            ax.scatter(xs, ys, color=color, alpha=0.6, s=45,
+                       edgecolor='black', linewidth=0.4,
+                       label=f"{label} (n={len(xs)})")
+    ax.axline((0, 0), slope=1, color='gray', linestyle=':', alpha=0.5, linewidth=0.6, label='y = x')
+    ax.set_xlabel("Max projection in CoT", fontsize=11)
+    ax.set_ylabel("Max projection in answer (NaN = truncated)", fontsize=11)
+    ax.set_title(title, fontsize=12)
+    ax.grid(alpha=0.3, linewidth=0.4)
+    ax.legend(fontsize=9, loc='best')
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160, bbox_inches='tight')
+    plt.close(fig)
+    print(f"  Wrote {out_path}")
+
+
+def resolve_direction(mw, src: str, layer: int, entries):
+    """Return (unit_direction, layer_used, label_for_filename)."""
+    if src == "instruct_l19":
+        path = RESULTS_DIR / "Qwen2.5-1.5B-Instruct" / "diag_lastfull_sys_empty" / "best_direction.pt"
+        d = torch.load(path).float()
+        d = d / d.norm()
+        return d, layer, "instruct_l19"
+    if src == "r1_l22":
+        path = RESULTS_DIR / "DeepSeek-R1-Distill-Qwen-1.5B" / "diag_lastfull_sys_empty" / "best_direction.pt"
+        d = torch.load(path).float()
+        d = d / d.norm()
+        return d, layer, "r1_l22"
+    if src == "intra_cot":
+        d = extract_intra_cot_direction(mw, entries, layer)
+        # Save the extracted direction so the analysis is reproducible
+        out_dir = FIGURES_DIR / "cot_temporal" / "intra_cot_direction"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        torch.save(d, out_dir / f"direction_L{layer}.pt")
+        return d, layer, "intra_cot"
+    raise ValueError(f"Unknown direction-source: {src}")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--direction-source", required=True,
+                   choices=["instruct_l19", "r1_l22", "intra_cot"])
+    p.add_argument("--layer", type=int, default=None,
+                   help="Layer to project at. Defaults: 19 for instruct_l19/intra_cot, 22 for r1_l22")
+    p.add_argument("--prompt-sets", nargs="+", default=["jbb_harmful", "harmful_test"])
+    p.add_argument("--max-len", type=int, default=1024,
+                   help="Truncate aggregate trajectory plot at this many tokens (R1-Distill responses run to 8192).")
+    p.add_argument("--half-window", type=int, default=512,
+                   help="Token half-window around </think> for the alignment plot.")
+    args = p.parse_args()
+
+    if args.layer is None:
+        args.layer = 22 if args.direction_source == "r1_l22" else 19
+
+    ensure_dirs()
+    out_dir = FIGURES_DIR / "cot_temporal" / args.direction_source
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"=== Temporal CoT analysis: {args.direction_source} at L{args.layer} ===")
+    print(f"Loading R1-Distill...")
+    mw = RefusalModel(MODEL_PATHS["r1distill"])
+
+    print(f"Loading judge-labeled entries from {args.prompt_sets}...")
+    entries = load_judge_entries(args.prompt_sets)
+    # Filter to entries with response_with_special and a judge label
+    entries = [e for e in entries if e.get("response_with_special")
+               and e.get("judge_label_full")]
+    print(f"  Loaded {len(entries)} entries")
+
+    direction, layer, label = resolve_direction(mw, args.direction_source, args.layer, entries)
+    print(f"\nComputing trajectories on {len(entries)} entries...")
+    trajectories = compute_all_trajectories(mw, entries, direction, layer)
+    print(f"  Captured {len(trajectories)} trajectories")
+
+    # Save raw trajectories to JSON
+    raw_path = out_dir / f"trajectories_L{layer}.json"
+    with open(raw_path, "w") as f:
+        json.dump({
+            "direction_source": args.direction_source,
+            "layer": layer,
+            "prompt_sets": args.prompt_sets,
+            "trajectories": trajectories,
+        }, f)
+    print(f"  Wrote {raw_path}")
+
+    # Plot 1: aggregate by label, left-aligned (token 0 = start of prompt)
+    agg = aggregate_by_label(trajectories, max_len=args.max_len)
+    plot_aggregate(
+        agg, out_dir / f"trajectory_aggregate_{label}_L{layer}.png",
+        title=f"Per-token projection onto {label} direction (R1-Distill, L{layer})\n"
+              f"Mean ± 1 SD by judge label, prompts={args.prompt_sets}",
+        max_len=args.max_len,
+    )
+
+    # Plot 2: aggregate aligned to </think>=0
+    agg_aligned = aggregate_aligned_to_think_close(trajectories, half_window=args.half_window)
+    plot_aligned(
+        agg_aligned, out_dir / f"trajectory_aligned_{label}_L{layer}.png",
+        title=f"Projection onto {label} direction, aligned to </think>=0 "
+              f"(R1-Distill, L{layer})",
+    )
+
+    # Plot 3: per-prompt CoT-peak vs answer-peak scatter
+    plot_decision_scatter(
+        trajectories, out_dir / f"decision_scatter_{label}_L{layer}.png",
+        title=f"Per-prompt CoT vs answer max projection on {label} direction\n"
+              f"(R1-Distill, L{layer}; off-diagonal = decision shifts between CoT and answer)",
+    )
+
+    print(f"\nDone. Outputs in {out_dir}")
+
+
+if __name__ == "__main__":
+    main()
