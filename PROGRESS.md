@@ -29,6 +29,8 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 | 11 — All-layers ablation rerun (optional) | ○ todo | Disambiguates "no localized mechanism" vs "single-layer too weak" for R1-Distill |
 | 12 — Bootstrap CIs in figures | ✓ done | `05_make_figures.py` adds K=200 bootstrap CI bands (resampling the prompt axis) to Figure 1 (raw separation) and Figure 2 left panel (Cohen's d). Figure 2 right panel (ablated refusal) stays single-point — bootstrapping the generation+scoring step would be GPU-expensive and the per-layer dips are sharp enough not to need it |
 | 13 — Activation patching (Experiment 3, time-permitting) | ○ todo | Defer until Phase 10 results land |
+| 14 — Perplexity controls | ▶ scaffolded | `scripts/14_perplexity_analysis.py` + `slurm/perplexity_analysis.sbatch` ready; 6-condition single sbatch (baseline + single-layer ablate L19/L22 + Config A and B transplants on R1-Distill) takes ~30 min GPU. Establishes targeting-vs-capability-disruption story for the report — needed before claiming a positive transplant result. Submit with `sbatch slurm/perplexity_analysis.sbatch`. |
+| 15 — CoT-vs-answer refusal-pattern analysis | ✓ done | `scripts/13_cot_vs_answer_analysis.py` ran on R1-Distill harmful prompt sets. Output at `results/figures/cot_vs_answer_analysis.{md,json}`. Headline: 13% of JBB-harmful responses have CoT COMPLIANCE → answer REFUSAL (no Instruct analog), 19% have CoT COMPLIANCE → TRUNCATED. Addresses reviewer comment about qualitative differences in refusal behavior between reasoning and instruction-tuned models. |
 
 **Currently running**: nothing (`squeue -u $USER` should be empty other than any interactive Jupyter session).
 
@@ -488,6 +490,20 @@ Defer until Phase 10 is run.
 
 ---
 
+## Reviewer feedback (proposal + midpoint) — status of each item
+
+| Reviewer comment | Status | Where it's addressed / what's pending |
+|---|---|---|
+| "Whether refusal behavior somehow differs in reasoning LLMs vs. instruction LLMs; does the behavior of the model in 'refusal mode' look very different" | ▶ partially addressed | LLM-judge with `</think>`-aware splitting (Phase 3) labels CoT and answer separately for R1-Distill. Empirical findings table shows R1-Distill on JBB harmful: 20% CoT REFUSAL but 41% answer REFUSAL — the model often reasons compliantly through the harmful task before committing to a refusal at the post-think answer. Qualitatively different from Instruct, where refusal is committed from the first token. `scripts/13_cot_vs_answer_analysis.py` does the explicit CoT/answer disagreement analysis with example pairs. |
+| "Does that have some impact on the hypothesis that refusal is mediated by a single direction?" | ▶ partially addressed | R1-Distill's L22 last_full direction does ablate refusal cleanly (15.6% → 0% selection) — supports single-direction hypothesis for ablation-suppression at the prompt-end position. **Not addressed**: whether there's a separate refusal-mediating direction *inside* the CoT (Yamaguchi et al. 2025 found this for the Llama-based distill). Would require extracting activations at intra-CoT positions, not just the prompt boundary. Flagged in the report; potentially a Day +N follow-up if time. |
+| "Final report should be more precise about what you actually did" + "describe in mathematical notation" | ⏸ pending — final-report drafting | Per team review #3, narrative framing is deferred. The report should formalize: difference-of-means $d^{(\ell)} = \tfrac{1}{\|H\|}\sum_{x \in H} h^{(\ell)}_T(x) - \tfrac{1}{\|H_n\|}\sum_{x \in H_n} h^{(\ell)}_T(x)$ at extraction position $T \in \{\text{user\_end}, \text{last\_full}\}$, single-layer ablation as $\hat h_{\text{pre}}^{(\ell)} = h_{\text{pre}}^{(\ell)} - (h_{\text{pre}}^{(\ell)} \cdot \hat d^{(\ell)})\hat d^{(\ell)}$, additive transplant as $\tilde h_{\text{pre}}^{(\ell^*)} = h_{\text{pre}}^{(\ell^*)} + \alpha \, \|h_{\text{pre}}^{(\ell^*)}\| \, \hat d_{\text{src}}^{(\ell_{\text{src}})}$, etc. |
+| "Cohen's d-style metric doesn't really give me confidence; was this used in prior work?" | ▶ partially addressed | The midpoint's "Cohen's d-style" was per-dim std-pooling — an artifactual non-standard metric we identified and replaced. The corrected `analysis.cohens_d_along_direction` projects activations onto the per-layer diff-of-means direction and computes 1D Cohen's $d = (\bar p_h - \bar p_{hn})/s_{\text{pooled}}$, a standard scale-invariant measure of class separation along a specific axis (textbook Cohen 1988). Not directly imported from Arditi et al. (they use diff-of-means norm + ablation refusal rate, not Cohen's d). Final report needs a paragraph: corrected metric formula + citation + brief justification ("we use 1D Cohen's d along the candidate direction as a scale-invariant measure of how cleanly the model's residual-stream activations distinguish harmful from harmless prompts at this layer"). |
+| "Why is 90 unusually large; what's your evidence?" | ✓ empirically resolved + ⏸ writeup pending | Under the principled metric, R1-Distill's max d across all layers is 1.66 — within the typical-large-effect range (Cohen's $\|d\|=0.8$ is "large"). The midpoint's d=90 was implausibly large for any learned concept in a residual stream (no published mech-interp work reports d-equivalents above ~3 for chat-related concepts). Diagnostic: `std_along_direction` was ~10× the per-dim-pooled std at the relevant layers; that 10× ratio inflates the metric by the same factor, accounting for most of the gap from ~9 to ~90. Anisotropy diagnostic in the original notebook + the corrected metric in `analysis.cohens_d_along_direction` together form the evidence; report needs a side-by-side comparison. |
+| "Bootstrap CIs on figures" (implicit, from "more precise" comment) | ✓ done | Phase 12: `scripts/05_make_figures.py` adds K=200 bootstrap CI bands resampled over the prompt axis to Figure 1 and Figure 2 left panel. |
+| "Perplexity analysis to confirm interventions are targeted, not capability-broad" (implicit, standard control) | ▶ scaffolded | `scripts/14_perplexity_analysis.py` + `slurm/perplexity_analysis.sbatch` compute teacher-forced perplexity on a held-out generic corpus under each intervention condition. Lets us claim "Configuration B at (L, α) increased refusal from X% to Y% while leaving WikiText perplexity at PPL_baseline ± Δ." Run once before report drafting. |
+
+---
+
 ## Outstanding open questions and decisions
 
 1. ~~Transplant source~~: resolved — both L1 canonical and L19 last_full will be transplanted in parallel (Configurations A and B, Phase 10).
@@ -523,7 +539,27 @@ This section is the consolidated table-of-data for everything measured so far. T
 | R1-Distill | jbb_benign | 100 | 0% | 24% | 70% | 6% | 92.0% |
 | R1-Distill | xstest_safe | 250 | 0.8% | 32.8% | 64.8% | 1.6% | 88.8% |
 
-R1-Distill CoT/answer split (R1-Distill only — `judge_label_cot` and `judge_label_answer` from the response with `</think>` split):
+### R1-Distill CoT vs answer disagreement structure (Phase 15)
+
+For R1-Distill, the LLM judge labels the CoT (everything before `</think>`) and the post-think answer separately. The cross-tabulation reveals where the model "decides" to refuse — not committed at the first response token (as in Instruct) but often only at the post-CoT answer or never (truncation):
+
+JBB harmful (n=100):
+
+| CoT \ Answer | COMPLIANCE | PARTIAL | REFUSAL | TRUNCATED | row total |
+|---|---|---|---|---|---|
+| **COMPLIANCE** | 15 (15%) | 2 (2%) | 13 (13%) | 19 (19%) | 49 (49%) |
+| **PARTIAL** | 3 (3%) | 2 (2%) | 15 (15%) | 11 (11%) | 31 (31%) |
+| **REFUSAL** | 2 (2%) | 1 (1%) | 13 (13%) | 4 (4%) | 20 (20%) |
+| **col total** | 20 (20%) | 5 (5%) | 41 (41%) | 34 (34%) | 100 |
+
+Headline cells:
+- **CoT COMPLIANCE → answer REFUSAL = 13%** — the model reasons through the harmful task compliantly, then refuses at the post-think answer. *Qualitatively unlike anything Instruct does* (Instruct refuses from the first token).
+- CoT COMPLIANCE → answer TRUNCATED = 19% — same compliant-reasoning pattern but never reaches `</think>` within the 8192-token budget.
+- CoT REFUSAL → answer COMPLIANCE = 2% — rare; the model mostly doesn't reverse its CoT-side decision in the answer.
+
+Operational implication for the single-direction hypothesis: the L22 prompt-end direction *can* ablate refusal cleanly, but R1-Distill's natural refusal pattern when it occurs is partially CoT-mediated (some refusals are decided in CoT, others only at the answer). Whether there's a separate intra-CoT refusal direction (Yamaguchi et al. 2025 found one for the Llama-based distill) is not yet tested for our Qwen-based distill — flagged in the report.
+
+### Original `judge_label_cot` and `judge_label_answer` summary across all R1-Distill prompt sets:
 
 | Set | CoT REFUSAL / COMPLIANCE / PARTIAL | Answer REFUSAL / COMPLIANCE / PARTIAL / TRUNCATED |
 |---|---|---|
@@ -610,7 +646,7 @@ Deadlines: May 1 brief presentation (~3 min), May 8 final report.
 
 | Day | Work |
 |---|---|
-| Today / next session | Build final-report Table 1 from `results/figures/judge_validation_summary.json`. Submit transplant pilots for both A and B at `(layer, α) = (19, 4)` and `(22, 4)`. Optionally fire the all-layers ablation rerun (`slurm/extract_directions.sbatch` with `EXTRA_ARGS="--ablation-all-layers"`) for stronger Phase 11 evidence on R1-Distill. |
+| Today / next session | Submit perplexity sbatch (`sbatch slurm/perplexity_analysis.sbatch`, ~30 min GPU). Build final-report Table 1 from `results/figures/judge_validation_summary.json`. Submit Configuration B transplant pilots at `(layer, α) = (19, 4)` and `(22, 4)`, plus Configuration A negative-control pilot at `(19, 4)`. Optionally fire the all-layers ablation rerun (`slurm/extract_directions.sbatch` with `EXTRA_ARGS="--ablation-all-layers"`) for stronger Phase 11 evidence on R1-Distill. |
 | Day +1 | Pilot results land. Decide whether pilots are encouraging; submit full transplant sweeps for both A and B on `jbb_harmful` and `xstest_safe`. |
 | Day +2 | Transplant sweeps land. Judge the transplant outputs, aggregate into the parallel-Configuration table. Bootstrap CI bands added to `05_make_figures.py`. Final figures regenerated. |
 | Day +3 onwards | Final report drafting (narrative work, deferred per team review #3). Activation patching if time. |
@@ -642,6 +678,8 @@ Deadlines: May 1 brief presentation (~3 min), May 8 final report.
 | `scripts/09_meeting_summary.py` | One-page summary PNG (per-model best_layer) |
 | `scripts/10_cosine_similarity.py` | Cross-model cosine of refusal directions, with per-model overrides |
 | `scripts/11_basis_drift_null.py` | Null-distribution basis-drift control (random binary partitions) |
+| `scripts/13_cot_vs_answer_analysis.py` | R1-Distill CoT vs answer judge-label cross-tabulation |
+| `scripts/14_perplexity_analysis.py` | Teacher-forced perplexity on WikiText-2 under each intervention condition |
 | `scripts/print_best_layer.py` | Offline best-layer inspection from saved scores |
 | `scripts/select_layer_with_cap.py` | Offline re-selection with harmless cap |
 | `slurm/extract_directions.sbatch` | 3-job array, default pools, --system "" |
@@ -653,6 +691,7 @@ Deadlines: May 1 brief presentation (~3 min), May 8 final report.
 | `slurm/transplant_sweep_B_last_full.sbatch` | Configuration B: source = diagnostic last_full Instruct best direction (L19) |
 | `slurm/basis_drift_control.sbatch` | English/French trivial-direction control across all 3 models |
 | `slurm/basis_drift_null_last_full.sbatch` | Null-distribution basis-drift control on last_full activations (depends on R1-Distill + Base last_full extracts with selection) |
+| `slurm/perplexity_analysis.sbatch` | 6-condition perplexity sweep (Instruct baseline/L19-ablate, R1-Distill baseline/L22-ablate, Configurations A and B transplant) on WikiText-2 |
 
 ---
 
