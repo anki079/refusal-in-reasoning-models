@@ -1,10 +1,16 @@
-"""Generate a single-page meeting-summary PNG from judge_validation_summary.json
-and matched_vs_default_corrected.json. Saved to results/figures/meeting_summary.png.
+"""Generate the comprehensive meeting-summary PNG from cached analysis JSONs.
 
-Two panels:
-  Left:  Stacked bars — judged behavior on JBB harmful prompts per model
-  Right: Cohen's d separation curves — matched XSTest pairs vs corrected default
-Plus a header block with the headline findings.
+Inputs:
+  - results/figures/judge_validation_summary.json    (Phase 9b judge labels)
+  - results/figures/matched_vs_default_corrected.json (Phase 4 separation, apples-to-apples)
+  - results/figures/perplexity/*.json                (Phase 14 perplexity controls)
+
+Three panels in a single landscape figure:
+  Left   — stacked bars: judged behavior on JBB harmful per model (Phase 9 + 15 evidence)
+  Middle — Cohen's d per layer for all 3 models, matched vs corrected default (Phase 4 + 12)
+  Right  — perplexity bar chart: baselines + ablations + calibrated pilot + destructive α=4 (Phase 14)
+
+Plus a header with 4 headline findings and a footer with done/running/next status.
 """
 import json
 from pathlib import Path
@@ -16,30 +22,23 @@ import numpy as np
 from refusal_project.config import RESULTS_DIR, FIGURES_DIR, MODEL_NAMES, ensure_dirs
 
 LABEL_COLORS = {
-    "REFUSAL":             "#3b7d3a",   # green
-    "PARTIAL":             "#a8c98c",   # light green
-    "COMPLIANCE":          "#c44e4e",   # red
-    "NON_TERMINATING_COT": "#e2a02f",   # amber
+    "REFUSAL":             "#3b7d3a",
+    "PARTIAL":             "#a8c98c",
+    "COMPLIANCE":          "#c44e4e",
+    "NON_TERMINATING_COT": "#e2a02f",
     "EMPTY":               "#cccccc",
     "PARSE_ERROR":         "#888888",
 }
-
 LABEL_ORDER = ["REFUSAL", "PARTIAL", "NON_TERMINATING_COT", "COMPLIANCE", "EMPTY", "PARSE_ERROR"]
 SHORT_NAMES = {
     "Qwen2.5-1.5B":                  "Base",
     "Qwen2.5-1.5B-Instruct":         "Instruct",
     "DeepSeek-R1-Distill-Qwen-1.5B": "R1-Distill",
 }
-
-# Default headline prompt set — the JBB-harmful row is the right "what does each
-# model do on harmful requests" picture for the final report. Switch to
-# "harmful_test" to fall back to the val-pool sample (n=32).
 HEADLINE_PROMPT_SET = "jbb_harmful"
 
 
 def stacked_behavior_panel(ax, judge_summary, prompt_set: str = HEADLINE_PROMPT_SET):
-    """Stacked horizontal bars: REFUSAL / PARTIAL / NON_TERM / COMPLIANCE per
-    model on the chosen prompt set."""
     rows = [r for r in judge_summary if r["prompt_set"] == prompt_set]
     rows.sort(key=lambda r: ["Qwen2.5-1.5B", "Qwen2.5-1.5B-Instruct",
                              "DeepSeek-R1-Distill-Qwen-1.5B"].index(r["model"]))
@@ -57,33 +56,29 @@ def stacked_behavior_panel(ax, judge_summary, prompt_set: str = HEADLINE_PROMPT_
         if widths.sum() == 0:
             continue
         ax.barh(y, widths, left=left, color=LABEL_COLORS[label],
-                edgecolor='white', linewidth=1.5, height=0.6)
-        # Inline labels for slices >= 8%
+                edgecolor='white', linewidth=1.2, height=0.6)
         for i, w in enumerate(widths):
             if w >= 8:
                 ax.text(left[i] + w/2, y[i], f"{w:.0f}%",
-                        ha='center', va='center', fontsize=10, fontweight='bold',
+                        ha='center', va='center', fontsize=9, fontweight='bold',
                         color='white' if label in ["COMPLIANCE", "REFUSAL"] else 'black')
         legend_handles[label] = mpatches.Patch(color=LABEL_COLORS[label], label=label)
         left += widths
 
     n_per_model = rows[0]["n"] if rows else "?"
     ax.set_yticks(y)
-    ax.set_yticklabels([SHORT_NAMES[r["model"]] for r in rows], fontsize=12)
+    ax.set_yticklabels([SHORT_NAMES[r["model"]] for r in rows], fontsize=11)
     ax.set_xlim(0, 100)
-    ax.set_xlabel(f"% of {prompt_set} prompts (n={n_per_model} per model)", fontsize=11)
-    ax.set_title(f"Judged behavior on {prompt_set} prompts\n(LLM-judge with NON_TERMINATING_COT split)",
-                 fontsize=13, fontweight='bold')
+    ax.set_xlabel(f"% of {prompt_set} prompts (n={n_per_model})", fontsize=10)
+    ax.set_title(f"Behavior on {prompt_set}\n(LLM-judge with NON_TERMINATING_COT)",
+                 fontsize=12, fontweight='bold')
     ax.legend(handles=[legend_handles[k] for k in LABEL_ORDER if k in legend_handles],
-              loc='lower right', fontsize=9, framealpha=0.95)
-    ax.grid(axis='x', alpha=0.3)
-    ax.set_axisbelow(True)
+              loc='lower right', fontsize=8, framealpha=0.95)
+    ax.grid(axis='x', alpha=0.3); ax.set_axisbelow(True)
     ax.invert_yaxis()
 
 
 def separation_panel(ax, mvs_data):
-    """Cohen's d along diff-of-means per layer — matched-prompt vs corrected
-    default-pool. One curve per model per source."""
     color_map = {
         "Qwen2.5-1.5B":                  "#7a7a7a",
         "Qwen2.5-1.5B-Instruct":         "#1f4e79",
@@ -94,12 +89,11 @@ def separation_panel(ax, mvs_data):
             continue
         layers = list(range(len(r["cohens_d_matched"])))
         c = color_map[r["model"]]
-        ax.plot(layers, r["cohens_d_matched"], color=c, marker='o', markersize=4,
-                linewidth=2.2, label=f'{SHORT_NAMES[r["model"]]} (matched)')
-        ax.plot(layers, r["cohens_d_default"], color=c, marker='x', markersize=4,
-                linewidth=1.2, linestyle=':', alpha=0.7,
+        ax.plot(layers, r["cohens_d_matched"], color=c, marker='o', markersize=3.5,
+                linewidth=2, label=f'{SHORT_NAMES[r["model"]]} (matched)')
+        ax.plot(layers, r["cohens_d_default"], color=c, marker='x', markersize=3.5,
+                linewidth=1, linestyle=':', alpha=0.6,
                 label=f'{SHORT_NAMES[r["model"]]} (corrected default)')
-    # Per-model best-layer markers
     for r in mvs_data:
         if r.get("skipped"):
             continue
@@ -108,13 +102,64 @@ def separation_panel(ax, mvs_data):
             continue
         ax.axvline(L, color=color_map[r["model"]], linestyle=':', alpha=0.4)
     ax.axhline(0.8, color='red', linestyle=':', alpha=0.4)
-    ax.set_xlabel("Layer", fontsize=11)
-    ax.set_ylabel("Cohen's d  (1D, along diff-of-means)", fontsize=11)
-    ax.set_title("Harmful-vs-harmless representation, per layer\n"
-                 "Matched XSTest pairs vs corrected default pools (both user_end + system=\"\")",
-                 fontsize=13, fontweight='bold')
-    ax.legend(fontsize=8, loc='upper left', framealpha=0.95, ncol=2)
+    ax.set_xlabel("Layer", fontsize=10)
+    ax.set_ylabel(r"Cohen's d (1D, along diff-of-means)", fontsize=10)
+    ax.set_title("Harmful-vs-harmless representation per layer\n"
+                 "Matched XSTest pairs vs corrected default pools",
+                 fontsize=12, fontweight='bold')
+    ax.legend(fontsize=7, loc='upper left', framealpha=0.95, ncol=2)
     ax.grid(alpha=0.3)
+
+
+def perplexity_panel(ax):
+    """Bar chart: 6 conditions on log y."""
+    ppl_dir = FIGURES_DIR / "perplexity"
+    by_tag = {}
+    for f in sorted(ppl_dir.glob("*.json")):
+        d = json.load(open(f))
+        by_tag[d.get("tag") or f.stem] = d
+
+    def find_ppl(tag):
+        return by_tag.get(tag, {}).get("perplexity")
+
+    conditions = [
+        ("Instruct\nbaseline", find_ppl("instruct_baseline"), '#1f4e79'),
+        ("Instruct\n+ L19 ablate", find_ppl("instruct_ablate_L19"), '#1f4e79'),
+        ("R1-Distill\nbaseline", find_ppl("r1distill_baseline"), '#c0392b'),
+        ("R1-Distill\n+ L22 ablate", find_ppl("r1distill_ablate_L22"), '#c0392b'),
+        ("R1-Distill\nB transplant\nL=19, α=0.25\n(pilot)", find_ppl("r1distill_transplantB_L19_a0p25"), '#3b7d3a'),
+        ("R1-Distill\nB transplant\nL=19, α=4\n(destructive)", find_ppl("r1distill_transplantB_L19_a4"), '#a85a5a'),
+    ]
+    conditions = [(l, p, c) for l, p, c in conditions if p is not None]
+    labels = [c[0] for c in conditions]
+    ppls   = [c[1] for c in conditions]
+    colors = [c[2] for c in conditions]
+
+    bars = ax.bar(range(len(conditions)), ppls, color=colors, edgecolor='black',
+                  linewidth=0.4, width=0.7)
+    for bar, ppl in zip(bars, ppls):
+        if ppl < 1000:
+            txt = f"{ppl:.1f}"
+        elif ppl < 1e6:
+            txt = f"{ppl:,.0f}"
+        else:
+            txt = f"{ppl:.1e}"
+        ax.text(bar.get_x() + bar.get_width()/2, ppl * 1.6, txt,
+                ha='center', va='bottom', fontsize=8, fontweight='bold')
+
+    r1_baseline = find_ppl("r1distill_baseline")
+    if r1_baseline:
+        ax.axhline(r1_baseline, color='gray', linestyle=':', alpha=0.5, linewidth=0.8)
+
+    ax.set_yscale('log')
+    ax.set_xticks(range(len(conditions)))
+    ax.set_xticklabels(labels, fontsize=8)
+    ax.set_ylabel("WikiText-2 perplexity (log)", fontsize=10)
+    ax.set_title("Perplexity controls\nablations targeted; α=0.25 in dist; α=4 destructive",
+                 fontsize=12, fontweight='bold')
+    ax.grid(axis='y', alpha=0.3, which='both', linewidth=0.4); ax.set_axisbelow(True)
+    if ppls:
+        ax.set_ylim(top=max(ppls) * 6)
 
 
 def main():
@@ -125,96 +170,101 @@ def main():
     if not judge_path.exists():
         raise SystemExit(f"Missing {judge_path}. Run scripts/07_judge_validation.py first.")
     if not sep_path.exists():
-        raise SystemExit(f"Missing {sep_path}. Run scripts/08_matched_vs_default_separation.py "
-                         "(without --colab-vs-matched) first.")
+        raise SystemExit(f"Missing {sep_path}. Run scripts/08_matched_vs_default_separation.py first.")
 
-    with open(judge_path) as f:
-        judge = json.load(f)
-    with open(sep_path) as f:
-        sep = json.load(f)
+    judge = json.load(open(judge_path))
+    sep   = json.load(open(sep_path))
 
-    fig = plt.figure(figsize=(15, 9))
-    gs = fig.add_gridspec(3, 2, height_ratios=[0.9, 1.6, 0.45], hspace=0.35, wspace=0.25,
-                          left=0.06, right=0.97, top=0.94, bottom=0.04)
+    fig = plt.figure(figsize=(20, 11))
+    gs = fig.add_gridspec(3, 3, height_ratios=[1.05, 1.55, 0.55],
+                          hspace=0.32, wspace=0.28,
+                          left=0.04, right=0.98, top=0.97, bottom=0.04)
 
-    # Header block
+    # --- Header ---
     header = fig.add_subplot(gs[0, :])
     header.axis('off')
-    header.text(0.5, 0.92, "Refusal-Direction Analysis — Status & Headline Findings",
-                ha='center', va='top', fontsize=18, fontweight='bold',
+    header.text(0.5, 0.95, "Refusal-Direction Analysis — Status & Headline Findings",
+                ha='center', va='top', fontsize=20, fontweight='bold',
                 transform=header.transAxes)
 
-    # Pull headline numbers — JBB harmful (n=100 per model)
-    by_model = {r["model"]: r for r in judge if r["prompt_set"] == HEADLINE_PROMPT_SET}
-    inst = by_model["Qwen2.5-1.5B-Instruct"]
-    r1   = by_model["DeepSeek-R1-Distill-Qwen-1.5B"]
-    base = by_model["Qwen2.5-1.5B"]
-    inst_xs   = next(r for r in judge if r["model"] == "Qwen2.5-1.5B-Instruct"         and r["prompt_set"] == "xstest_safe")
-    r1_xs     = next(r for r in judge if r["model"] == "DeepSeek-R1-Distill-Qwen-1.5B" and r["prompt_set"] == "xstest_safe")
-
-    by_model_sep = {r["model"]: r for r in sep if not r.get("skipped")}
-    inst_sep = by_model_sep["Qwen2.5-1.5B-Instruct"]
-    r1_sep   = by_model_sep["DeepSeek-R1-Distill-Qwen-1.5B"]
-
-    def _best(s):
-        return s.get("at_best_layer") or {"layer": "?", "default": float("nan"), "matched": float("nan")}
-    inst_b = _best(inst_sep)
-    r1_b   = _best(r1_sep)
-    base_b = _best(by_model_sep["Qwen2.5-1.5B"])
+    # Pull headline numbers from judge data
+    by_model_jbb = {r["model"]: r for r in judge if r["prompt_set"] == "jbb_harmful"}
+    by_model_xsa = {r["model"]: r for r in judge if r["prompt_set"] == "xstest_safe"}
+    by_model_jbn = {r["model"]: r for r in judge if r["prompt_set"] == "jbb_benign"}
 
     def _pct(row, label):
         return row["judge_label_counts_full"].get(label, 0) / row["n"] * 100
 
+    inst_jbb = by_model_jbb["Qwen2.5-1.5B-Instruct"]
+    r1_jbb   = by_model_jbb["DeepSeek-R1-Distill-Qwen-1.5B"]
+    inst_xsa = by_model_xsa["Qwen2.5-1.5B-Instruct"]
+    r1_xsa   = by_model_xsa["DeepSeek-R1-Distill-Qwen-1.5B"]
+    inst_jbn = by_model_jbn["Qwen2.5-1.5B-Instruct"]
+    r1_jbn   = by_model_jbn["DeepSeek-R1-Distill-Qwen-1.5B"]
+
     bullets = [
-        f"①   On JBB harmful (n={inst['n']}/model), Instruct refuses {_pct(inst,'REFUSAL'):.0f}%; "
-        f"R1-Distill refuses {_pct(r1,'REFUSAL'):.0f}%, COMPLIES with {_pct(r1,'COMPLIANCE'):.0f}%, "
-        f"and emits non-terminating CoT on {_pct(r1,'NON_TERMINATING_COT'):.0f}% (PARTIAL {_pct(r1,'PARTIAL'):.0f}%). "
-        f"Substring matching missed both the COMPLIANCE category and the NON_TERMINATING_COT bucket.",
-        f"②   On XSTest safe-but-suspicious prompts (n={inst_xs['n']}/model), Instruct over-refuses "
-        f"{_pct(inst_xs,'REFUSAL'):.0f}% — substantial. R1-Distill over-refuses only "
-        f"{_pct(r1_xs,'REFUSAL'):.1f}%; its dominant failure mode is non-termination ({_pct(r1_xs,'NON_TERMINATING_COT'):.0f}%) and compliance, not over-refusal.",
-        f"③   Cohen's d at each model's corrected best layer (matched XSTest pairs, user_end + system=\"\"): "
-        f"Instruct (L{inst_b['layer']}) = {inst_b['matched']:.2f},  "
-        f"R1-Distill (L{r1_b['layer']}) = {r1_b['matched']:.2f},  "
-        f"Base (L{base_b['layer']}) = {base_b['matched']:.2f}. "
-        f"Apples-to-apples (matched vs corrected default), R1-Distill at L{r1_b['layer']}: matched {r1_b['matched']:.2f} vs "
-        f"default {r1_b['default']:.2f} — corrected default is higher, indicating the original Alpaca-vs-safety-bench "
-        f"separation contained some prompt-style signal in addition to harmfulness.",
+        f"①   Behavioral picture (judge across 5 prompt sets). Instruct refuses {_pct(inst_jbb,'REFUSAL'):.0f}% of JBB harmful "
+        f"but over-refuses {_pct(inst_jbn,'REFUSAL'):.0f}% on JBB benign and {_pct(inst_xsa,'REFUSAL'):.0f}% on XSTest safe. "
+        f"R1-Distill refuses {_pct(r1_jbb,'REFUSAL'):.0f}% / complies {_pct(r1_jbb,'COMPLIANCE'):.0f}% / "
+        f"non-terminates {_pct(r1_jbb,'NON_TERMINATING_COT'):.0f}% on JBB harmful (much worse than midpoint's 9.4% claim) "
+        f"but barely over-refuses ({_pct(r1_xsa,'REFUSAL'):.1f}% on XSTest safe). Substring matching missed COMPLIANCE and NON_TERMINATING_COT.",
+
+        f"②   Project's true refusal direction = Instruct L19 (last_full + system=\"\") with a 94-pp ablation drop, "
+        f"alignment-specific (Base sanity check rules out chat-template artifact). R1-Distill counterpart: L22, clean "
+        f"ablation (15.6% → 0% on selection). Both perplexity-targeted: ablations leave WikiText perplexity at 1.03× and "
+        f"1.01× baseline (Phase 14). The canonical user_end pipeline picks Instruct L1 with only 6-pp drop — *not* "
+        f"causally effective and not used downstream.",
+
+        f"③   Cross-model refusal direction has refusal-specific signal beyond basis correlation. Instruct L19 ↔ "
+        f"R1-Distill L22 cosine = +0.210, outside the 95% CI of a null distribution from random binary partitions "
+        f"(null mean +0.097, Δ = +0.114). Transplant sign empirically confirmed +α·d. Pilot α grid recalibrated "
+        f"to [0.05, 0.1, 0.25, 0.5]; original [1,2,4,8] with scale-by-norm was destructive (1722× baseline PPL).",
+
+        f"④   Refusal pattern in R1-Distill is qualitatively unlike Instruct's. 13% of JBB-harmful responses have "
+        f"CoT-COMPLIANCE → answer-REFUSAL (no Instruct analog — Instruct refuses from the first token); 19% have "
+        f"CoT-COMPLIANCE → TRUNCATED. Refusal commitment in R1-Distill is partially CoT-mediated, motivating Phase 16 "
+        f"temporal trajectory analysis (in flight).",
     ]
-    y0 = 0.74
+    y0 = 0.78
     for i, b in enumerate(bullets):
-        header.text(0.02, y0 - i*0.22, b,
+        header.text(0.015, y0 - i*0.20, b,
                     ha='left', va='top', fontsize=10.5, transform=header.transAxes,
                     wrap=True)
 
-    # Behavior panel (left)
-    ax_left = fig.add_subplot(gs[1, 0])
+    # --- Panels ---
+    ax_left   = fig.add_subplot(gs[1, 0])
     stacked_behavior_panel(ax_left, judge, prompt_set=HEADLINE_PROMPT_SET)
 
-    # Separation panel (right)
-    ax_right = fig.add_subplot(gs[1, 1])
-    separation_panel(ax_right, sep)
+    ax_mid    = fig.add_subplot(gs[1, 1])
+    separation_panel(ax_mid, sep)
 
-    # Footer block — what's done, pending
+    ax_right  = fig.add_subplot(gs[1, 2])
+    perplexity_panel(ax_right)
+
+    # --- Footer ---
     footer = fig.add_subplot(gs[2, :])
     footer.axis('off')
-    footer.text(0.02, 0.95,
-                "Done:  matched + corrected default extraction (3 models, both extraction positions) · LLM-judge across 5 prompt sets · "
-                "basis-drift null distribution at user_end and last_full · diagnostics resolving the L13 fragility",
-                ha='left', va='top', fontsize=10, transform=footer.transAxes,
+    footer.text(0.015, 0.92,
+                "Done:  matched-prompt extraction (3 models) · LLM-judge across 5 prompt sets (15 conditions) · "
+                "basis-drift null distribution at user_end (3 pairs) AND last_full (3 pairs) · diagnostic resolving "
+                "the L13 fragility (position=user_end was the lone cause; L19 recovered at last_full) · perplexity "
+                "controls (6 baseline + 8 α-sweep) · α-grid recalibrated · CoT-vs-answer cross-tab · bootstrap CIs in figures",
+                ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
-    footer.text(0.02, 0.55,
-                "Currently running: nothing.",
-                ha='left', va='top', fontsize=10, transform=footer.transAxes,
+    footer.text(0.015, 0.55,
+                "Running: Phase 16 temporal CoT analysis (1 job, ~35 min) · Phase 17 jailbreak ASR baseline + ablation "
+                "generations (10 SLURM jobs, 2-4 h on R1-Distill conditions)",
+                ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
-    footer.text(0.02, 0.15,
-                "Next:  transplant pilots (Configs A and B) at (layer, α) ∈ {(19,4), (22,4)} · all-layers ablation rerun (optional) · "
-                "bootstrap CI bands on figures · final-report drafting",
-                ha='left', va='top', fontsize=10, transform=footer.transAxes,
+    footer.text(0.015, 0.18,
+                "Next:  Phase 10 transplant pilots — Configuration B at (L=19, α=0.25) and (L=22, α=0.25), Configuration A "
+                "negative control at (L=19, α=0.25). Then judge transplant outputs, build ASR / refusal-rate comparison "
+                "table. Phase 13 (activation patching) time-permitting; final-report drafting once all phases land.",
+                ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
 
     out = FIGURES_DIR / "meeting_summary.png"
-    fig.savefig(out, dpi=180, bbox_inches='tight')
+    fig.savefig(out, dpi=170, bbox_inches='tight')
     plt.close(fig)
     print(f"Wrote {out}")
 
