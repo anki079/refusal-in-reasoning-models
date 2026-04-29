@@ -28,7 +28,20 @@ from refusal_project.data import (
 # sweep test injection at R1-Distill's "natural" best site alongside the spread.
 # Pre-correction this list was [5, 10, 13, 17, 20] privileging v0's Instruct L13.
 DEFAULT_LAYERS = [5, 10, 15, 20, 22, 25]
-DEFAULT_ALPHAS = [1.0, 2.0, 4.0, 8.0]
+
+# Default alpha grid — calibrated for use WITH `--scale-by-norm`. Under
+# scale-by-norm, the actual perturbation magnitude is `α · ‖x‖`, where ‖x‖ ≈ 650
+# at R1-Distill's mid layers. The pre-correction grid was [1, 2, 4, 8] which
+# under scale-by-norm would inject magnitudes 650, 1300, 2600, 5200 — far
+# larger than the residual stream's native scale. The Phase 14 perplexity
+# control confirmed α=4 with scale-by-norm drove R1-Distill's WikiText
+# perplexity to >100,000× baseline, i.e. the model was destroyed before any
+# refusal-induction signal could be measured.
+#
+# The new grid maps to perturbation magnitudes 5%, 10%, 25%, 50% of the typical
+# residual norm — small enough to leave the model in distribution while still
+# being detectable behaviorally.
+DEFAULT_ALPHAS = [0.05, 0.1, 0.25, 0.5]
 
 
 def get_prompts(prompt_set: str) -> list[str]:

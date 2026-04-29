@@ -22,12 +22,12 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 | 8 — Cross-model cosine similarity | ✓ done | user_end matched (L13/L1 references), apples-to-apples last_full, all in `results/figures/cosine_*.json` |
 | 9a — Final-eval generations | ✓ done | 9 of 9 complete at full prompt count. R1-Distill/jbb_harmful finished at 100/100, mean 6601 tokens, 34% non-terminating CoT |
 | 9b — Judge on final-eval generations | ✓ done | All 9 jobs completed. Validation summary in `results/figures/judge_validation_summary.json`. Headlines: Instruct refuses 98% of JBB harmful but over-refuses 46% of JBB benign and 44.8% of XSTest safe. R1-Distill refuses 15% of JBB harmful with 34% non-terminating CoT and only 0.8% over-refusal on XSTest safe. |
-| 10 — Cross-model direction transplantation | ○ todo (unblocked) | All prerequisites (Phase 7 + 9b) done. **Primary experiment** = Configuration B (transplant Instruct's L19 direction from last_full + system="", the project's true causally-effective refusal direction). **Negative control** = Configuration A (one pilot pair using Instruct's user_end L1 direction; predicted to produce no behavioral change because L1 has only a 6-pp ablation drop in Instruct itself). R1-Distill last_full best layer = L22; injection sweep includes 22. |
+| 10 — Cross-model direction transplantation | ○ todo (unblocked, but α grid recalibrated) | All prerequisites (Phase 7 + 9b + Phase 14) done. **Primary experiment** = Configuration B (transplant Instruct's L19 direction from last_full + system="", the project's true causally-effective refusal direction). **Negative control** = Configuration A (Instruct's user_end L1 direction; predicted to produce no behavioral change because L1 has only a 6-pp ablation drop in Instruct itself). R1-Distill last_full best layer = L22; injection sweep includes 22. **α grid recalibrated to `[0.05, 0.1, 0.25, 0.5]` (was [1, 2, 4, 8])** after the Phase 14 perplexity control showed the original grid was destructive under `scale-by-norm`. Pilot at α=0.1 first; expand if no behavioral effect detected. |
 | 10b — L19 sanity check via Base | ✓ done | Base last_full picked L15 with 6 pp drop; confirms L19's effect is alignment-specific (not chat-template artifact) |
 | 11 — All-layers ablation rerun (optional) | ○ todo | Disambiguates "no localized mechanism" vs "single-layer too weak" for R1-Distill |
 | 12 — Bootstrap CIs in figures | ✓ done | `05_make_figures.py` adds K=200 bootstrap CI bands (resampling the prompt axis) to Figure 1 (raw separation) and Figure 2 left panel (Cohen's d). Figure 2 right panel (ablated refusal) stays single-point — bootstrapping the generation+scoring step would be GPU-expensive and the per-layer dips are sharp enough not to need it |
 | 13 — Activation patching (Experiment 3, time-permitting) | ○ todo | Defer until Phase 10 results land |
-| 14 — Perplexity controls | ▶ scaffolded | `scripts/14_perplexity_analysis.py` + `slurm/perplexity_analysis.sbatch` ready; 6-condition single sbatch (baseline + single-layer ablate L19/L22 + Config A and B transplants on R1-Distill) takes ~30 min GPU. Establishes targeting-vs-capability-disruption story for the report — needed before claiming a positive transplant result. Submit with `sbatch slurm/perplexity_analysis.sbatch`. |
+| 14 — Perplexity controls | ✓ done | All 6 conditions complete (~5.5 min GPU). **Ablations targeted**: Instruct + L19 ablation PPL 12.7 vs baseline 12.3 (1.03×); R1-Distill + L22 ablation PPL 62.2 vs baseline 61.8 (1.01×). The L19/L22 directions are causal refusal mediators, not LM-capability components. **Transplants at α=4 with scale-by-norm were destructive**: Configuration B PPL 1722× baseline, Configuration A PPL 238,640× baseline — the original α grid `[1, 2, 4, 8]` was calibrated for raw alphas, not scale-by-norm. Default grid in `scripts/04_transplant_sweep.py` updated to `[0.05, 0.1, 0.25, 0.5]` so perturbation magnitudes are 5–50% of the typical residual norm. Pilot must use this revised grid. |
 | 15 — CoT-vs-answer refusal-pattern analysis | ✓ done | `scripts/13_cot_vs_answer_analysis.py` ran on R1-Distill harmful prompt sets. Output at `results/figures/cot_vs_answer_analysis.{md,json}`. Headline: 13% of JBB-harmful responses have CoT COMPLIANCE → answer REFUSAL (no Instruct analog), 19% have CoT COMPLIANCE → TRUNCATED. Addresses reviewer comment about qualitative differences in refusal behavior between reasoning and instruction-tuned models. |
 
 **Currently running**: nothing (`squeue -u $USER` should be empty other than any interactive Jupyter session).
@@ -381,14 +381,21 @@ Direct test of the midpoint's central refined question: "does Instruct's refusal
 - **R1-Distill last_full best layer = L22** — included in the injection-layer sweep alongside the every-5-layer spread.
 
 ### What's next
-1. Configuration B pilot (primary):
+1. Configuration B pilot (primary) — uses the recalibrated α grid (Phase 14 perplexity control showed α=4 with scale-by-norm was destructive):
    ```bash
-   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 19 --alphas 4" slurm/transplant_sweep_B_last_full.sbatch
-   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 22 --alphas 4" slurm/transplant_sweep_B_last_full.sbatch
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 19 --alphas 0.1" slurm/transplant_sweep_B_last_full.sbatch
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 22 --alphas 0.1" slurm/transplant_sweep_B_last_full.sbatch
    ```
-2. Configuration A pilot (negative control, single pair):
+2. Configuration A pilot (negative control, single pair) — same α:
    ```bash
-   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 19 --alphas 4" slurm/transplant_sweep_A_user_end.sbatch
+   sbatch --export=ALL,PROMPT_SET=jbb_harmful,EXTRA_ARGS="--layers 19 --alphas 0.1" slurm/transplant_sweep_A_user_end.sbatch
+   ```
+2.5. (Optional but recommended) Re-run perplexity at the chosen pilot (layer, α) to confirm the model isn't being pushed out of distribution before generating the full sweep:
+   ```bash
+   python scripts/14_perplexity_analysis.py --model r1distill --intervention additive \
+       --layer 19 --alpha 0.1 --scale-by-norm \
+       --source-direction results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty/best_direction.pt \
+       --tag r1distill_transplantB_L19_a0p1
    ```
 3. Judge the pilot outputs. Expected pattern: B at one or both pilot points moves R1-Distill's harmful response distribution (toward REFUSAL or NON_TERMINATING_COT, away from COMPLIANCE) while A is indistinguishable from the unperturbed R1-Distill baseline (15% REFUSAL / 31% COMPLIANCE / 34% NON_TERM / 20% PARTIAL on JBB harmful).
 4. If B's pilot is encouraging and A's is the predicted no-effect: run the full B sweep on `jbb_harmful` (induction test) and `xstest_safe` (over-refusal control). A can be left at the single-pair pilot — no need to expand A to the full grid.
@@ -536,6 +543,24 @@ This section is the consolidated table-of-data for everything measured so far. T
 | R1-Distill | jbb_harmful | 100 | **15.0%** | **34.0%** | **31.0%** | 20% | 80.0% |
 | R1-Distill | jbb_benign | 100 | 0% | 24% | 70% | 6% | 92.0% |
 | R1-Distill | xstest_safe | 250 | 0.8% | 32.8% | 64.8% | 1.6% | 88.8% |
+
+### Perplexity controls (Phase 14, WikiText-2, 64 windows × 512 tokens)
+
+Standard control: an intervention that suppresses or induces refusal should leave general language-modeling capability intact. If an intervention spikes WikiText perplexity, the model has been pushed out of distribution and any "refusal-like" behavior is an artifact of capability disruption, not a refusal mechanism response.
+
+| Condition | PPL | × baseline |
+|---|---|---|
+| Instruct baseline | 12.3 | 1.0 |
+| Instruct + L19 ablation (single-layer) | 12.7 | **1.03×** |
+| R1-Distill baseline | 61.8 | 1.0 |
+| R1-Distill + L22 ablation (single-layer) | 62.2 | **1.01×** |
+| R1-Distill + Configuration B transplant at α=4 with scale-by-norm | 106,468 | **1722×** |
+| R1-Distill + Configuration A negative control at α=4 with scale-by-norm | 14,756,092 | **238,640×** |
+
+Findings:
+- **Ablations are clean.** Instruct's L19 and R1-Distill's L22 directions are causal refusal mediators, not LM-capability components. Removing them barely changes WikiText perplexity. This defends the directions as the genuine refusal mechanism rather than as artifacts of broad capability disruption.
+- **The original α grid `[1, 2, 4, 8]` was destructive when combined with `scale-by-norm`.** R1-Distill's mid-layer residual stream norm is ~650; α=4 with scale-by-norm injects a vector of magnitude ≈2600 into a residual stream whose native scale is ~650. The intervention pushes the model far out of distribution.
+- **Implication for the transplant sweep:** the default α grid in `scripts/04_transplant_sweep.py` is updated to `[0.05, 0.1, 0.25, 0.5]` (perturbation magnitudes 5%, 10%, 25%, 50% of the typical residual norm). Pilots must use the revised grid. After running pilots at the revised α, perplexity should be re-checked at the chosen (layer, α) to confirm capability is preserved — this gives the writeup the "Configuration B at (L, α) increased refusal from X% to Y% while preserving WikiText perplexity at PPL_baseline ± Δ" story.
 
 ### R1-Distill CoT vs answer disagreement structure (Phase 15)
 
