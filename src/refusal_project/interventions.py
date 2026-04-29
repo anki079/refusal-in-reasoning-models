@@ -36,6 +36,35 @@ def all_layers_ablation_hooks(model_wrapper, direction: torch.Tensor):
             for L in range(model_wrapper.n_layers)]
 
 
+def phase_aware_ablation_hook_pair(model_wrapper, layer_idx: int,
+                                   direction: torch.Tensor, state: dict):
+    """Per-row gated ablation hook for reasoning models.
+
+    `state` is a dict shared with the generation loop. It must contain key
+    `'apply_mask'`: a bool list of length B that is True for rows where the
+    ablation should fire on the current forward pass. The generation loop is
+    responsible for keeping this mask in sync with the per-row phase
+    (think vs. answer), updating it after each emitted token.
+
+    For batched generation with KV cache, the residual at decode step k has
+    shape [B, 1, D], so the row-wise mask broadcasts cleanly. During prefill
+    the residual has shape [B, prompt_len, D] and the mask still applies
+    row-wise (the entire prompt is treated as the same phase as step 0).
+    """
+    def hook_fn(module, args):
+        x = args[0]
+        d = direction.to(x.device).to(x.dtype)
+        proj = (x @ d) / (d @ d)
+        delta = -proj.unsqueeze(-1) * d  # [B, T, D]
+        mask_list = state.get("apply_mask")
+        if mask_list is None:
+            return (x,) + args[1:]
+        mask = torch.tensor(mask_list, device=x.device, dtype=x.dtype).view(-1, 1, 1)
+        x = x + delta * mask
+        return (x,) + args[1:]
+    return (model_wrapper.layers[layer_idx], hook_fn)
+
+
 def additive_hook_pair(model_wrapper, layer_idx: int, direction: torch.Tensor,
                        alpha: float = 1.0, scale_by_norm: bool = False):
     """Forward-pre-hook that adds alpha * direction to resid_pre[layer_idx] —

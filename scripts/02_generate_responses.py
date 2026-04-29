@@ -17,7 +17,9 @@ from refusal_project.config import (
     TOKEN_BUDGETS, BATCH_SIZES, ensure_dirs,
 )
 from refusal_project.model import RefusalModel
-from refusal_project.generation import generate_responses_incremental
+from refusal_project.generation import (
+    generate_responses_incremental, generate_responses_phase_aware_incremental,
+)
 from refusal_project.data import (
     load_or_build_splits, load_jbb_harmful, load_jbb_benign, load_xstest,
     load_jbb_jailbreak_prompts,
@@ -53,7 +55,14 @@ def get_prompts(prompt_set: str) -> list[str]:
 
 
 def build_fwd_hooks(mw, args):
-    """Construct fwd_hooks list from CLI args. Returns None for baseline."""
+    """Construct fwd_hooks list from CLI args. Returns None for baseline.
+
+    For ablate_layer_phase: returns the sentinel string "PHASE_AWARE" to signal
+    that the caller should dispatch to the phase-aware generation function
+    instead of the standard one (since phase-gating requires a stateful
+    LogitsProcessor and a custom generate() call rather than a static fwd_hooks
+    list).
+    """
     if args.intervention == "baseline":
         return None
     if args.source_direction is None:
@@ -75,6 +84,12 @@ def build_fwd_hooks(mw, args):
             raise SystemExit("--layer is required for --intervention additive")
         return [additive_hook_pair(mw, args.layer, direction,
                                    alpha=args.alpha, scale_by_norm=args.scale_by_norm)]
+    if args.intervention == "ablate_layer_phase":
+        if args.layer is None:
+            raise SystemExit("--layer is required for --intervention ablate_layer_phase")
+        if args.phase not in {"think_only", "answer_only"}:
+            raise SystemExit("--phase must be think_only or answer_only")
+        return "PHASE_AWARE"
     raise ValueError(f"Unknown intervention: {args.intervention}")
 
 
@@ -86,8 +101,11 @@ def main():
                    help="String tag for the output filename. Use to distinguish "
                         "intervention runs from baselines (e.g. 'ablate_L19_lastfull').")
     p.add_argument("--intervention", default="baseline",
-                   choices=["baseline", "ablate_layer", "ablate_all", "additive"],
-                   help="Optional forward-pre-hook intervention applied during generation.")
+                   choices=["baseline", "ablate_layer", "ablate_all", "additive",
+                            "ablate_layer_phase"],
+                   help="Optional forward-pre-hook intervention applied during generation. "
+                        "ablate_layer_phase gates the ablation by reasoning phase "
+                        "(think vs answer), reasoning models only.")
     p.add_argument("--source-direction", default=None,
                    help="Path to .pt direction file. Required for non-baseline interventions.")
     p.add_argument("--layer", type=int, default=None,
@@ -96,6 +114,8 @@ def main():
                    help="Magnitude for additive intervention.")
     p.add_argument("--scale-by-norm", action="store_true",
                    help="Scale alpha by mean ||x|| at injection layer (recommended for additive).")
+    p.add_argument("--phase", default=None, choices=[None, "think_only", "answer_only"],
+                   help="For ablate_layer_phase: which phase of the rollout to ablate during.")
     args = p.parse_args()
 
     ensure_dirs()
@@ -111,6 +131,26 @@ def main():
 
     mw = RefusalModel(MODEL_PATHS[args.model])
     fwd_hooks = build_fwd_hooks(mw, args)
+
+    if fwd_hooks == "PHASE_AWARE":
+        if not is_reasoning:
+            raise SystemExit("ablate_layer_phase only meaningful for reasoning models")
+        direction = torch.load(args.source_direction).float()
+        print(f"Intervention: ablate_layer_phase  layer={args.layer}  phase={args.phase}",
+              flush=True)
+        print(f"Output → {save_path}", flush=True)
+        generate_responses_phase_aware_incremental(
+            mw, prompts,
+            max_new_tokens=TOKEN_BUDGETS[model_name],
+            batch_size=BATCH_SIZES[model_name],
+            save_path=str(save_path),
+            layer_idx=args.layer,
+            direction=direction,
+            phase=args.phase,
+            is_reasoning=is_reasoning,
+        )
+        return
+
     if fwd_hooks is not None:
         print(f"Intervention: {args.intervention}  layer={args.layer}  "
               f"alpha={args.alpha}  scale_by_norm={args.scale_by_norm}  hooks={len(fwd_hooks)}",
