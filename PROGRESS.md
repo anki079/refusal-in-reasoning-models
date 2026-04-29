@@ -27,7 +27,7 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 | 10 — Cross-model direction transplantation | ○ todo (unblocked) | All prerequisites (Phase 7 + 9b) done. **Primary experiment** = Configuration B (transplant Instruct's L19 direction from last_full + system="", the project's true causally-effective refusal direction). **Negative control** = Configuration A (one pilot pair using Instruct's user_end L1 direction; predicted to produce no behavioral change because L1 has only a 6-pp ablation drop in Instruct itself). R1-Distill last_full best layer = L22; injection sweep includes 22. |
 | 10b — L19 sanity check via Base | ✓ done | Base last_full picked L15 with 6 pp drop; confirms L19's effect is alignment-specific (not chat-template artifact) |
 | 11 — All-layers ablation rerun (optional) | ○ todo | Disambiguates "no localized mechanism" vs "single-layer too weak" for R1-Distill |
-| 12 — Bootstrap CIs in figures | ⚠ partial | `05_make_figures.py` regenerated with per-model best-layer markers (no longer hardcoded to L13); bootstrap CI bands not yet added |
+| 12 — Bootstrap CIs in figures | ✓ done | `05_make_figures.py` adds K=200 bootstrap CI bands (resampling the prompt axis) to Figure 1 (raw separation) and Figure 2 left panel (Cohen's d). Figure 2 right panel (ablated refusal) stays single-point — bootstrapping the generation+scoring step would be GPU-expensive and the per-layer dips are sharp enough not to need it |
 | 13 — Activation patching (Experiment 3, time-permitting) | ○ todo | Defer until Phase 10 results land |
 
 **Currently running**: nothing (`squeue -u $USER` should be empty other than any interactive Jupyter session).

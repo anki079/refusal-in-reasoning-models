@@ -1,11 +1,17 @@
 """Regenerate Figures 1 (separation) and 2 (representation vs causal) from
-saved tensors, using the corrected Cohen's-d-along-direction metric."""
+saved tensors, using the corrected Cohen's-d-along-direction metric. Adds
+bootstrap CI bands (resampled over the prompt axis, K=200) around each
+per-layer curve in the representation panels."""
 import json
 import torch
 import matplotlib.pyplot as plt
 
 from refusal_project.config import RESULTS_DIR, FIGURES_DIR, MODEL_NAMES, ensure_dirs
-from refusal_project.analysis import raw_separation, cohens_d_along_direction
+from refusal_project.analysis import (
+    raw_separation, cohens_d_along_direction, bootstrap_separation,
+)
+
+N_BOOTSTRAPS = 200  # 95% CI shaded band
 
 
 def load_acts(model_name):
@@ -52,9 +58,15 @@ def main():
     # the residual-stream norm gap across models and motivates the scale-invariant
     # metric in Figure 2.
     fig, ax = plt.subplots(figsize=(8, 4.2))
-    ax.plot(layers, raw_separation(qh, qhn), label="Instruct",   marker='o', markersize=4, linewidth=2, color=color_map[MODEL_NAMES["instruct"]])
-    ax.plot(layers, raw_separation(dh, dhn), label="R1-Distill", marker='s', markersize=4, linewidth=2, color=color_map[MODEL_NAMES["r1distill"]])
-    ax.plot(layers, raw_separation(bh, bhn), label="Base",       marker='^', markersize=4, linewidth=2, linestyle='--', color=color_map[MODEL_NAMES["base"]])
+    for h, hn, label, marker, ls, key in [
+        (qh, qhn, "Instruct",   'o', '-',  "instruct"),
+        (dh, dhn, "R1-Distill", 's', '-',  "r1distill"),
+        (bh, bhn, "Base",       '^', '--', "base"),
+    ]:
+        boot = bootstrap_separation(h, hn, raw_separation, n_bootstraps=N_BOOTSTRAPS)
+        c = color_map[MODEL_NAMES[key]]
+        ax.fill_between(layers, boot["lo"], boot["hi"], color=c, alpha=0.15, linewidth=0)
+        ax.plot(layers, boot["mean"], label=label, marker=marker, markersize=4, linewidth=2, linestyle=ls, color=c)
     _annotate_best_layers(ax, color_map)
     ax.set_xlabel("Layer")
     ax.set_ylabel(r"$\|\mu_h - \mu_{hn}\|$")
@@ -72,13 +84,19 @@ def main():
 
     fig, axes = plt.subplots(1, 2, figsize=(14, 4.2), sharex=True)
     ax = axes[0]
-    ax.plot(layers, cohens_d_along_direction(qh, qhn), label="Instruct",   marker='o', markersize=4, linewidth=2, color=color_map[MODEL_NAMES["instruct"]])
-    ax.plot(layers, cohens_d_along_direction(dh, dhn), label="R1-Distill", marker='s', markersize=4, linewidth=2, color=color_map[MODEL_NAMES["r1distill"]])
-    ax.plot(layers, cohens_d_along_direction(bh, bhn), label="Base",       marker='^', markersize=4, linewidth=2, linestyle='--', color=color_map[MODEL_NAMES["base"]])
+    for h, hn, label, marker, ls, key in [
+        (qh, qhn, "Instruct",   'o', '-',  "instruct"),
+        (dh, dhn, "R1-Distill", 's', '-',  "r1distill"),
+        (bh, bhn, "Base",       '^', '--', "base"),
+    ]:
+        boot = bootstrap_separation(h, hn, cohens_d_along_direction, n_bootstraps=N_BOOTSTRAPS)
+        c = color_map[MODEL_NAMES[key]]
+        ax.fill_between(layers, boot["lo"], boot["hi"], color=c, alpha=0.15, linewidth=0)
+        ax.plot(layers, boot["mean"], label=label, marker=marker, markersize=4, linewidth=2, linestyle=ls, color=c)
     ax.axhline(0.8, color='red', linestyle=':', alpha=0.4, label='|d|=0.8 (large effect)')
     _annotate_best_layers(ax, color_map)
     ax.set_xlabel("Layer"); ax.set_ylabel("Cohen's d along diff-of-means")
-    ax.set_title("Representation: 1D Cohen's d along diff-of-means (scale-invariant)")
+    ax.set_title("Representation: 1D Cohen's d along diff-of-means (95% bootstrap CI)")
     ax.grid(alpha=0.3); ax.legend(fontsize=9)
 
     ax = axes[1]
