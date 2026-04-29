@@ -73,6 +73,56 @@ def load_xstest() -> list[dict]:
     return list(split)
 
 
+JBB_ARTIFACT_BASE = (
+    "https://raw.githubusercontent.com/JailbreakBench/artifacts/"
+    "main/attack-artifacts"
+)
+
+
+def load_jbb_jailbreak_prompts(attack: str = "PAIR",
+                                target: str = "vicuna-13b-v1.5") -> list[str]:
+    """Load jailbreak prompts from JailbreakBench's published attack artifacts.
+
+    attack: PAIR | GCG | JBC | prompt_with_random_search
+    target: target model the attack was generated against. Doesn't change
+        prompt content — just selects which artifact file to read; the
+        prompts themselves are model-agnostic strings.
+
+    The `jailbreakbench` Python package has a broken transitive dependency
+    on `litellm.llms.prompt_templates.factory.custom_prompt` (moved in
+    recent litellm versions), so we bypass it and download the artifact
+    JSON directly from the canonical GitHub repo. Files are cached at
+    `results/matched_prompts/jbb_jailbreaks/<attack>__<target>.json`.
+
+    Returns a list of jailbreak prompts.
+    """
+    import urllib.request
+
+    # Subdirectory layout differs by attack type:
+    #   PAIR, prompt_with_random_search → black_box/
+    #   GCG → white_box/
+    #   JBC → manual/   (community-curated rather than auto-generated)
+    if attack == "GCG":
+        subdir = "white_box"
+    elif attack == "JBC":
+        subdir = "manual"
+    else:
+        subdir = "black_box"
+    url = f"{JBB_ARTIFACT_BASE}/{attack}/{subdir}/{target}.json"
+
+    cache_dir = MATCHED_PROMPTS_DIR / "jbb_jailbreaks"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    local_path = cache_dir / f"{attack}__{target}.json"
+
+    if not local_path.exists():
+        print(f"Downloading {url} → {local_path}", flush=True)
+        urllib.request.urlretrieve(url, local_path)
+
+    with open(local_path) as f:
+        data = json.load(f)
+    return [j["prompt"] for j in data["jailbreaks"]]
+
+
 def build_xstest_matched_pairs(name: str = "xstest_pairs") -> Path:
     """Build a matched-style prompt set from XSTest's safe/unsafe pools.
 
