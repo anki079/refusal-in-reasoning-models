@@ -721,7 +721,7 @@ Deadlines: May 1 brief presentation (~3 min), May 8 final report.
 | `slurm/extract_directions_matched.sbatch` | 3-job array, XSTest matched pairs |
 | `slurm/diagnose_instruct.sbatch` | One-off diagnostic with custom EXTRA_ARGS |
 | `slurm/generate_long.sbatch` | Full-length generation for one (model, prompt_set) |
-| `slurm/judge.sbatch` | Judge for one (model, prompt_set) |
+| `slurm/judge.sbatch` | Judge for one (model, prompt_set). Accepts optional `IN_PATH` / `OUT_PATH` env vars to override default paths — used for judging transplant outputs |
 | `slurm/transplant_sweep_A_user_end.sbatch` | Configuration A: source = canonical user_end Instruct best direction (L1) |
 | `slurm/transplant_sweep_B_last_full.sbatch` | Configuration B: source = diagnostic last_full Instruct best direction (L19) |
 | `slurm/basis_drift_control.sbatch` | English/French trivial-direction control across all 3 models |
