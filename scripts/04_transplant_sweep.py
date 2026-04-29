@@ -1,9 +1,15 @@
 """Cross-model direction transplantation sweep — Experiment 2 of the midpoint plan.
 
 Adds alpha * d_source to the target model's residual stream at injection_layer
-during generation, sweeping across (layer, alpha). Default sweep injects the
-Instruct model's L13 direction into R1-Distill across the layer/alpha grid in
-the midpoint check-in's "Next Steps".
+during generation, sweeping across (layer, alpha).
+
+Recommended pilot (from Phase 14 perplexity sweep, see PROGRESS.md):
+  --layers 19 --alphas 0.25     # safe at both injection layers, perceptible perturbation
+  --layers 22 --alphas 0.25     # alternate primary layer (R1-Distill's natural last_full best)
+
+Perplexity is in distribution (≤ 1.7× baseline) for all α ≤ 0.5 at L=22 and for
+α ≤ 0.25 at L=19. α=0.5 at L=19 is borderline (2.4× baseline). α ≥ 1 at any
+layer with --scale-by-norm is destructive (>100× baseline).
 """
 import argparse
 import json
