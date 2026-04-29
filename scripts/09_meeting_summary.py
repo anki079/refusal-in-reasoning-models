@@ -222,8 +222,9 @@ def main():
 
         f"④   Refusal pattern in R1-Distill is qualitatively unlike Instruct's. 13% of JBB-harmful responses have "
         f"CoT-COMPLIANCE → answer-REFUSAL (no Instruct analog — Instruct refuses from the first token); 19% have "
-        f"CoT-COMPLIANCE → TRUNCATED. Refusal commitment in R1-Distill is partially CoT-mediated, motivating Phase 16 "
-        f"temporal trajectory analysis (in flight).",
+        f"CoT-COMPLIANCE → TRUNCATED. Refusal commitment in R1-Distill is partially CoT-mediated, motivating two "
+        f"in-flight experiments: Phase 16 temporal trajectory analysis (per-token projection onto 3 direction "
+        f"sources) and Phase 18 phase-aware ablation (think-only vs answer-only L22 ablation on JBB harmful).",
     ]
     y0 = 0.78
     for i, b in enumerate(bullets):
@@ -252,14 +253,16 @@ def main():
                 ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
     footer.text(0.015, 0.55,
-                "Running: Phase 16 temporal CoT analysis (1 job, ~35 min) · Phase 17 jailbreak ASR baseline + ablation "
-                "generations (10 SLURM jobs, 2-4 h on R1-Distill conditions)",
+                "Running (14 SLURM jobs queued): Phase 16 temporal CoT analysis (1 job, 3 direction sources × 3 plots) · "
+                "Phase 17 jailbreak ASR — PAIR + JBC × 3 models, baseline + L19/L22 ablation (10 jobs) · "
+                "Phase 18 phase-aware ablation — R1-Distill L22 think-only vs answer-only vs full-rollout on JBB harmful (3 jobs)",
                 ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
     footer.text(0.015, 0.18,
-                "Next:  Phase 10 transplant pilots — Configuration B at (L=19, α=0.25) and (L=22, α=0.25), Configuration A "
-                "negative control at (L=19, α=0.25). Then judge transplant outputs, build ASR / refusal-rate comparison "
-                "table. Phase 13 (activation patching) time-permitting; final-report drafting once all phases land.",
+                "Next:  judge the 13 generation outputs · build ASR comparison table (Phase 17) and four-way phase-localization "
+                "table (Phase 18: baseline vs full vs think-only vs answer-only refusal rates) · submit Phase 10 transplant pilots "
+                "— Configuration B at (L=19, α=0.25) and (L=22, α=0.25), Configuration A negative control at (L=19, α=0.25) · "
+                "final-report drafting (May 8). Activation patching (Phase 13) time-permitting.",
                 ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
 
