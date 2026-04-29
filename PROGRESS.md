@@ -1,7 +1,5 @@
 # Refusal-Direction Project — Progress Report
 
-_Snapshot as of late April 26, 2026, after the post-meeting work session._
-
 This document is the running progress log. Each phase explains what is/was going on, how it was implemented, why it was needed, what the results were, and what comes next. Intended as a complete handoff/reference document. Replaces the previous `PROGRESS.md` and incorporates the team-review priorities (basis-drift control as gating prerequisite for transplantation; per-model best layers replacing v0 L13 hardcodes).
 
 ---
