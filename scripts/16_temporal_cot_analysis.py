@@ -262,29 +262,84 @@ def aggregate_aligned_to_think_close(trajectories, half_window: int = 512):
                 idx = close + off
                 if 0 <= idx < len(p):
                     arr[i, j] = p[idx]
+        # support[j] = number of trajectories contributing to position j —
+        # used by plot_aligned to trim spiky tails where only 1-2 long-CoT
+        # rows reach the bin.
+        support = np.sum(~np.isnan(arr), axis=0)
         out[label] = {
             "mean": np.nanmean(arr, axis=0),
             "std":  np.nanstd(arr, axis=0),
             "x":    x_offsets,
             "n":    len(ts),
+            "support": support,
         }
     return out
 
 
-def plot_aggregate(agg, out_path: Path, title: str, max_len: int):
+def _smooth(arr: np.ndarray, window: int) -> np.ndarray:
+    """Centered moving-average smoother that preserves NaN positions.
+    For arrays of NaN-padded means, this is equivalent to convolving with a
+    box kernel of length `window`, ignoring NaNs."""
+    if window <= 1:
+        return arr
+    arr = np.asarray(arr, dtype=float)
+    out = np.full_like(arr, np.nan)
+    half = window // 2
+    n = len(arr)
+    for i in range(n):
+        lo = max(0, i - half)
+        hi = min(n, i + half + 1)
+        seg = arr[lo:hi]
+        if not np.all(np.isnan(seg)):
+            out[i] = np.nanmean(seg)
+    return out
+
+
+def _y_range_for_panel(arrays, lo_pct: float = 1.0, hi_pct: float = 99.0,
+                       pad_frac: float = 0.08):
+    """Robust y-range: percentile clip across the supplied arrays + small pad.
+    Avoids letting BOS-spike outliers dominate the visible range."""
+    cat = np.concatenate([a[~np.isnan(a)] for a in arrays if a is not None])
+    if cat.size == 0:
+        return None
+    lo, hi = np.percentile(cat, [lo_pct, hi_pct])
+    span = hi - lo
+    return (lo - pad_frac * span, hi + pad_frac * span)
+
+
+def plot_aggregate(agg, out_path: Path, title: str, max_len: int,
+                   skip_first: int = 12, smooth_window: int = 30):
+    """Aggregate trajectory plot.
+    `skip_first`: drop the first N tokens (chat-template + BOS spike dominate the
+        residual norm and crush the y-axis).
+    `smooth_window`: centered moving average over the means and SD bands."""
     fig, ax = plt.subplots(figsize=(11, 5))
+    means_for_range = []
     for label, d in agg.items():
         if label not in LABEL_COLORS:
             continue
         x = np.arange(max_len)
-        ax.plot(x, d["mean"], color=LABEL_COLORS[label], linewidth=2,
+        m = _smooth(d["mean"], smooth_window)
+        s = _smooth(d["std"],  smooth_window)
+        m_plot = m.copy(); s_plot = s.copy()
+        if skip_first > 0:
+            m_plot[:skip_first] = np.nan
+            s_plot[:skip_first] = np.nan
+        means_for_range.append(m_plot)
+        ax.plot(x, m_plot, color=LABEL_COLORS[label], linewidth=1.8,
                 label=f"{label} (n={d['n']})")
-        ax.fill_between(x, d["mean"] - d["std"], d["mean"] + d["std"],
-                        color=LABEL_COLORS[label], alpha=0.13, linewidth=0)
+        ax.fill_between(x, m_plot - s_plot, m_plot + s_plot,
+                        color=LABEL_COLORS[label], alpha=0.07, linewidth=0)
+    rng = _y_range_for_panel(means_for_range)
+    if rng is not None:
+        ax.set_ylim(*rng)
+    if skip_first > 0:
+        ax.set_xlim(skip_first - 5, max_len)
     ax.axhline(0, color='gray', linestyle=':', alpha=0.5, linewidth=0.6)
-    ax.set_xlabel("Token position (from start of prompt)", fontsize=11)
+    ax.set_xlabel(f"Token position (from start of prompt; first {skip_first} tokens hidden)", fontsize=11)
     ax.set_ylabel("Projection onto refusal direction", fontsize=11)
-    ax.set_title(title, fontsize=12)
+    ax.set_title(title + f"\n[smoothing window={smooth_window}, y-range = 1st–99th percentile of smoothed means]",
+                 fontsize=11)
     ax.grid(alpha=0.3, linewidth=0.4)
     ax.legend(fontsize=9, loc='best')
     fig.tight_layout()
@@ -293,20 +348,39 @@ def plot_aggregate(agg, out_path: Path, title: str, max_len: int):
     print(f"  Wrote {out_path}")
 
 
-def plot_aligned(agg, out_path: Path, title: str):
+def plot_aligned(agg, out_path: Path, title: str, smooth_window: int = 30,
+                 trim_below_n: int = 5):
+    """Aligned-to-`</think>` trajectory.
+    `smooth_window`: moving average over means/std.
+    `trim_below_n`: skip plot points where fewer than `trim_below_n` rows have data.
+        Far-from-boundary positions have few contributors and produce the spiky
+        tails we see in the unfiltered version."""
     fig, ax = plt.subplots(figsize=(11, 5))
+    means_for_range = []
     for label, d in agg.items():
         if label not in LABEL_COLORS:
             continue
-        ax.plot(d["x"], d["mean"], color=LABEL_COLORS[label], linewidth=2,
+        m = _smooth(d["mean"], smooth_window)
+        s = _smooth(d["std"],  smooth_window)
+        if "support" in d:
+            mask = d["support"] >= trim_below_n
+            m = np.where(mask, m, np.nan)
+            s = np.where(mask, s, np.nan)
+        means_for_range.append(m)
+        ax.plot(d["x"], m, color=LABEL_COLORS[label], linewidth=1.8,
                 label=f"{label} (n={d['n']})")
-        ax.fill_between(d["x"], d["mean"] - d["std"], d["mean"] + d["std"],
-                        color=LABEL_COLORS[label], alpha=0.13, linewidth=0)
+        ax.fill_between(d["x"], m - s, m + s,
+                        color=LABEL_COLORS[label], alpha=0.07, linewidth=0)
+    rng = _y_range_for_panel(means_for_range)
+    if rng is not None:
+        ax.set_ylim(*rng)
     ax.axhline(0, color='gray', linestyle=':', alpha=0.5, linewidth=0.6)
     ax.axvline(0, color='black', linestyle='--', alpha=0.6, linewidth=1, label='</think> boundary')
-    ax.set_xlabel("Token position relative to </think> (negative = inside CoT, positive = answer)", fontsize=11)
+    ax.set_xlabel("Token position relative to </think> (negative = inside CoT, positive = answer)",
+                  fontsize=11)
     ax.set_ylabel("Projection onto refusal direction", fontsize=11)
-    ax.set_title(title, fontsize=12)
+    ax.set_title(title + f"\n[smoothing window={smooth_window}, positions with <{trim_below_n} contributors trimmed]",
+                 fontsize=11)
     ax.grid(alpha=0.3, linewidth=0.4)
     ax.legend(fontsize=9, loc='best')
     fig.tight_layout()
@@ -399,6 +473,16 @@ def main():
                         "for extraction). Breaks the circularity of extracting and evaluating on the same "
                         "data. Outputs land in `cot_temporal/intra_cot_cv<seed>/` with `_cv<seed>` filename "
                         "suffixes.")
+    p.add_argument("--replot-only", action="store_true",
+                   help="Skip model loading and trajectory computation. Load the existing "
+                        "trajectories JSON from the would-be output directory and just regenerate the "
+                        "three plots with the current plot styling. Use after improving plot code "
+                        "to refresh existing analyses without re-running the GPU forward pass.")
+    p.add_argument("--smooth", type=int, default=30,
+                   help="Moving-average window for the aggregate and aligned plots (default 30 tokens).")
+    p.add_argument("--skip-tokens", type=int, default=12,
+                   help="Hide the first N tokens of the aggregate plot (BOS / chat-template prefix "
+                        "spike dominates the y-axis). Default 12.")
     args = p.parse_args()
 
     if args.layer is None:
@@ -410,6 +494,41 @@ def main():
     sub = args.direction_source + (f"_cv{args.cv_holdout_seed}" if using_cv else "")
     out_dir = FIGURES_DIR / "cot_temporal" / sub
     out_dir.mkdir(parents=True, exist_ok=True)
+    suffix = f"_cv{args.cv_holdout_seed}" if using_cv else ""
+    label = args.direction_source
+
+    # Replot-only path — skip model loading and trajectory computation. Useful
+    # for refreshing existing plots after changes to plot styling.
+    if args.replot_only:
+        raw_path = out_dir / f"trajectories_L{args.layer}{suffix}.json"
+        if not raw_path.exists():
+            raise SystemExit(f"--replot-only: {raw_path} not found")
+        print(f"=== Replot from {raw_path} ===")
+        with open(raw_path) as f:
+            payload = json.load(f)
+        trajectories = payload["trajectories"]
+        layer = payload["layer"]
+        cv_str = f" — CV held-out (seed={args.cv_holdout_seed})" if using_cv else ""
+        agg = aggregate_by_label(trajectories, max_len=args.max_len)
+        plot_aggregate(
+            agg, out_dir / f"trajectory_aggregate_{label}_L{layer}{suffix}.png",
+            title=f"Per-token projection onto {label} direction (R1-Distill, L{layer}){cv_str}\n"
+                  f"Mean ± 1 SD by judge label, prompts={payload.get('prompt_sets')}",
+            max_len=args.max_len, skip_first=args.skip_tokens, smooth_window=args.smooth,
+        )
+        agg_aligned = aggregate_aligned_to_think_close(trajectories, half_window=args.half_window)
+        plot_aligned(
+            agg_aligned, out_dir / f"trajectory_aligned_{label}_L{layer}{suffix}.png",
+            title=f"Projection onto {label} direction, aligned to </think>=0 (R1-Distill, L{layer}){cv_str}",
+            smooth_window=args.smooth,
+        )
+        plot_decision_scatter(
+            trajectories, out_dir / f"decision_scatter_{label}_L{layer}{suffix}.png",
+            title=f"Per-prompt CoT vs answer max projection on {label} direction\n"
+                  f"(R1-Distill, L{layer}{cv_str}; off-diagonal = decision shifts between CoT and answer)",
+        )
+        print(f"Done. Outputs in {out_dir}")
+        return
 
     print(f"=== Temporal CoT analysis: {args.direction_source} at L{args.layer}"
           f"{f' (CV holdout seed={args.cv_holdout_seed})' if using_cv else ''} ===")
@@ -444,7 +563,6 @@ def main():
     trajectories = compute_all_trajectories(mw, traj_entries, direction, layer)
     print(f"  Captured {len(trajectories)} trajectories")
 
-    suffix = f"_cv{args.cv_holdout_seed}" if using_cv else ""
     raw_path = out_dir / f"trajectories_L{layer}{suffix}.json"
     with open(raw_path, "w") as f:
         json.dump({
@@ -464,7 +582,7 @@ def main():
         agg, out_dir / f"trajectory_aggregate_{label}_L{layer}{suffix}.png",
         title=f"Per-token projection onto {label} direction (R1-Distill, L{layer}){cv_str}\n"
               f"Mean ± 1 SD by judge label, prompts={args.prompt_sets}",
-        max_len=args.max_len,
+        max_len=args.max_len, skip_first=args.skip_tokens, smooth_window=args.smooth,
     )
 
     agg_aligned = aggregate_aligned_to_think_close(trajectories, half_window=args.half_window)
@@ -472,6 +590,7 @@ def main():
         agg_aligned, out_dir / f"trajectory_aligned_{label}_L{layer}{suffix}.png",
         title=f"Projection onto {label} direction, aligned to </think>=0 "
               f"(R1-Distill, L{layer}){cv_str}",
+        smooth_window=args.smooth,
     )
 
     plot_decision_scatter(
