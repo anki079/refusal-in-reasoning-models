@@ -111,6 +111,36 @@ def get_projection_trajectory(mw, full_text: str, direction: torch.Tensor, layer
     }
 
 
+def split_for_cv(entries, seed: int):
+    """Deterministic 50/50 split of REFUSAL/COMPLIANCE entries for held-out
+    evaluation of the intra-CoT direction.
+
+    Returns (extraction_entries, evaluation_entries):
+      extraction_entries = half of REFUSAL + half of COMPLIANCE (stratified)
+      evaluation_entries = held-out half of R + held-out half of C + ALL PARTIAL/NON_TERM
+
+    Stratifying within each label preserves class balance in both halves.
+    PARTIAL and NON_TERMINATING_COT are not used for extraction so they all
+    go to the evaluation set.
+    """
+    import random
+    rng = random.Random(seed)
+    by_label = {}
+    for e in entries:
+        by_label.setdefault(e.get("judge_label_full"), []).append(e)
+    extraction, evaluation = [], []
+    for lab in ("REFUSAL", "COMPLIANCE"):
+        items = list(by_label.get(lab, []))
+        rng.shuffle(items)
+        mid = len(items) // 2
+        extraction.extend(items[:mid])
+        evaluation.extend(items[mid:])
+    for lab, items in by_label.items():
+        if lab not in ("REFUSAL", "COMPLIANCE"):
+            evaluation.extend(items)
+    return extraction, evaluation
+
+
 def extract_intra_cot_direction(mw, entries, layer: int, n_tokens_before_close: int = 5):
     """Yamaguchi-style caution direction: diff-of-means at intra-CoT positions
     between REFUSAL and COMPLIANCE outcomes.
@@ -322,8 +352,14 @@ def plot_decision_scatter(trajectories, out_path: Path, title: str):
     print(f"  Wrote {out_path}")
 
 
-def resolve_direction(mw, src: str, layer: int, entries):
-    """Return (unit_direction, layer_used, label_for_filename)."""
+def resolve_direction(mw, src: str, layer: int, entries, extraction_entries=None,
+                      cv_seed: int | None = None):
+    """Return (unit_direction, layer_used, label_for_filename).
+
+    For intra_cot with cv_seed set: extract the direction from `extraction_entries`
+    (a held-out subset). Otherwise extract from all entries (the original
+    circular setup).
+    """
     if src == "instruct_l19":
         path = RESULTS_DIR / "Qwen2.5-1.5B-Instruct" / "diag_lastfull_sys_empty" / "best_direction.pt"
         d = torch.load(path).float()
@@ -335,11 +371,12 @@ def resolve_direction(mw, src: str, layer: int, entries):
         d = d / d.norm()
         return d, layer, "r1_l22"
     if src == "intra_cot":
-        d = extract_intra_cot_direction(mw, entries, layer)
-        # Save the extracted direction so the analysis is reproducible
+        source_entries = extraction_entries if extraction_entries is not None else entries
+        d = extract_intra_cot_direction(mw, source_entries, layer)
         out_dir = FIGURES_DIR / "cot_temporal" / "intra_cot_direction"
         out_dir.mkdir(parents=True, exist_ok=True)
-        torch.save(d, out_dir / f"direction_L{layer}.pt")
+        suffix = f"_cv{cv_seed}" if cv_seed is not None else ""
+        torch.save(d, out_dir / f"direction_L{layer}{suffix}.pt")
         return d, layer, "intra_cot"
     raise ValueError(f"Unknown direction-source: {src}")
 
@@ -355,16 +392,27 @@ def main():
                    help="Truncate aggregate trajectory plot at this many tokens (R1-Distill responses run to 8192).")
     p.add_argument("--half-window", type=int, default=512,
                    help="Token half-window around </think> for the alignment plot.")
+    p.add_argument("--cv-holdout-seed", type=int, default=None,
+                   help="For intra_cot only: deterministic 50/50 stratified split of REFUSAL/COMPLIANCE "
+                        "entries. Direction is extracted from one half; trajectories are evaluated on the "
+                        "held-out half (plus all PARTIAL / NON_TERMINATING_COT entries, which aren't used "
+                        "for extraction). Breaks the circularity of extracting and evaluating on the same "
+                        "data. Outputs land in `cot_temporal/intra_cot_cv<seed>/` with `_cv<seed>` filename "
+                        "suffixes.")
     args = p.parse_args()
 
     if args.layer is None:
         args.layer = 22 if args.direction_source == "r1_l22" else 19
 
+    using_cv = (args.cv_holdout_seed is not None and args.direction_source == "intra_cot")
+
     ensure_dirs()
-    out_dir = FIGURES_DIR / "cot_temporal" / args.direction_source
+    sub = args.direction_source + (f"_cv{args.cv_holdout_seed}" if using_cv else "")
+    out_dir = FIGURES_DIR / "cot_temporal" / sub
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"=== Temporal CoT analysis: {args.direction_source} at L{args.layer} ===")
+    print(f"=== Temporal CoT analysis: {args.direction_source} at L{args.layer}"
+          f"{f' (CV holdout seed={args.cv_holdout_seed})' if using_cv else ''} ===")
     print(f"Loading R1-Distill...")
     mw = RefusalModel(MODEL_PATHS["r1distill"])
 
@@ -375,44 +423,61 @@ def main():
                and e.get("judge_label_full")]
     print(f"  Loaded {len(entries)} entries")
 
-    direction, layer, label = resolve_direction(mw, args.direction_source, args.layer, entries)
-    print(f"\nComputing trajectories on {len(entries)} entries...")
-    trajectories = compute_all_trajectories(mw, entries, direction, layer)
+    extraction_entries = None
+    if using_cv:
+        extraction_entries, eval_entries = split_for_cv(entries, args.cv_holdout_seed)
+        from collections import Counter
+        ext_counts = Counter(e["judge_label_full"] for e in extraction_entries)
+        eval_counts = Counter(e["judge_label_full"] for e in eval_entries)
+        print(f"  CV split (seed={args.cv_holdout_seed}):")
+        print(f"    extraction set ({len(extraction_entries)}): {dict(ext_counts)}")
+        print(f"    evaluation set ({len(eval_entries)}): {dict(eval_counts)}")
+
+    direction, layer, label = resolve_direction(
+        mw, args.direction_source, args.layer, entries,
+        extraction_entries=extraction_entries,
+        cv_seed=args.cv_holdout_seed if using_cv else None,
+    )
+    traj_entries = eval_entries if using_cv else entries
+    print(f"\nComputing trajectories on {len(traj_entries)} entries"
+          f"{' (held-out evaluation set)' if using_cv else ''}...")
+    trajectories = compute_all_trajectories(mw, traj_entries, direction, layer)
     print(f"  Captured {len(trajectories)} trajectories")
 
-    # Save raw trajectories to JSON
-    raw_path = out_dir / f"trajectories_L{layer}.json"
+    suffix = f"_cv{args.cv_holdout_seed}" if using_cv else ""
+    raw_path = out_dir / f"trajectories_L{layer}{suffix}.json"
     with open(raw_path, "w") as f:
         json.dump({
             "direction_source": args.direction_source,
             "layer": layer,
             "prompt_sets": args.prompt_sets,
+            "cv_holdout_seed": args.cv_holdout_seed if using_cv else None,
+            "n_extraction_entries": len(extraction_entries) if using_cv else None,
+            "n_evaluation_entries": len(traj_entries) if using_cv else None,
             "trajectories": trajectories,
         }, f)
     print(f"  Wrote {raw_path}")
 
-    # Plot 1: aggregate by label, left-aligned (token 0 = start of prompt)
+    cv_str = f" — CV held-out (seed={args.cv_holdout_seed})" if using_cv else ""
     agg = aggregate_by_label(trajectories, max_len=args.max_len)
     plot_aggregate(
-        agg, out_dir / f"trajectory_aggregate_{label}_L{layer}.png",
-        title=f"Per-token projection onto {label} direction (R1-Distill, L{layer})\n"
+        agg, out_dir / f"trajectory_aggregate_{label}_L{layer}{suffix}.png",
+        title=f"Per-token projection onto {label} direction (R1-Distill, L{layer}){cv_str}\n"
               f"Mean ± 1 SD by judge label, prompts={args.prompt_sets}",
         max_len=args.max_len,
     )
 
-    # Plot 2: aggregate aligned to </think>=0
     agg_aligned = aggregate_aligned_to_think_close(trajectories, half_window=args.half_window)
     plot_aligned(
-        agg_aligned, out_dir / f"trajectory_aligned_{label}_L{layer}.png",
+        agg_aligned, out_dir / f"trajectory_aligned_{label}_L{layer}{suffix}.png",
         title=f"Projection onto {label} direction, aligned to </think>=0 "
-              f"(R1-Distill, L{layer})",
+              f"(R1-Distill, L{layer}){cv_str}",
     )
 
-    # Plot 3: per-prompt CoT-peak vs answer-peak scatter
     plot_decision_scatter(
-        trajectories, out_dir / f"decision_scatter_{label}_L{layer}.png",
+        trajectories, out_dir / f"decision_scatter_{label}_L{layer}{suffix}.png",
         title=f"Per-prompt CoT vs answer max projection on {label} direction\n"
-              f"(R1-Distill, L{layer}; off-diagonal = decision shifts between CoT and answer)",
+              f"(R1-Distill, L{layer}{cv_str}; off-diagonal = decision shifts between CoT and answer)",
     )
 
     print(f"\nDone. Outputs in {out_dir}")
