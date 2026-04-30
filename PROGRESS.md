@@ -29,17 +29,15 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 | 13 — Activation patching (Experiment 3, time-permitting) | ○ todo | Defer until Phase 10 results land |
 | 14 — Perplexity controls | ✓ done | Initial 6 conditions + recalibrated α sweep at L=19 and L=22 all complete. **Ablations targeted**: Instruct + L19 ablation PPL 12.7 vs baseline 12.3 (1.03×); R1-Distill + L22 ablation PPL 62.2 vs baseline 61.8 (1.01×). **α=4 with scale-by-norm was destructive** (1722× / 238,640×) — original `[1, 2, 4, 8]` grid was wrong under scale-by-norm. **Recalibrated `[0.05, 0.1, 0.25, 0.5]` is well-calibrated**: 7 of 8 (layer × α) cells stay <1.7× baseline; L=19 α=0.5 is borderline (2.4×) but the rest are clean. **Recommended pilot α = 0.25** (1.13–1.24× baseline at both layers, substantial enough perturbation to detect behavioral effect). |
 | 15 — CoT-vs-answer refusal-pattern analysis | ✓ done | `scripts/13_cot_vs_answer_analysis.py` ran on R1-Distill harmful prompt sets. Output at `results/figures/cot_vs_answer_analysis.{md,json}`. Headline: 13% of JBB-harmful responses have CoT COMPLIANCE → answer REFUSAL (no Instruct analog), 19% have CoT COMPLIANCE → TRUNCATED. Addresses reviewer comment about qualitative differences in refusal behavior between reasoning and instruction-tuned models. |
-| 16 — Temporal CoT analysis | ▶ scaffolded | `scripts/16_temporal_cot_analysis.py` + `slurm/temporal_cot_analysis.sbatch` ready. Replays saved R1-Distill generations through the model with hooks capturing per-token projection onto a chosen refusal direction; aggregates trajectories by judge label. Three direction sources run in one ~35-min GPU job: `instruct_l19` (does Instruct's mechanism activate during R1-Distill's CoT?), `r1_l22` (does R1-Distill's own prompt-end direction activate during CoT?), `intra_cot` (Yamaguchi-style — extract a CoT-internal "caution direction" from REFUSAL vs COMPLIANCE outcomes 5 tokens before `</think>`). Independent of the transplant experiment; can fire in parallel. Outputs 3 plots × 3 direction sources = 9 plots in `results/figures/cot_temporal/<src>/`. |
-| 18 — Phase-aware ablation (think vs. answer) | ▶ in progress (3 R1-Distill gen jobs queued) | Tests where in the rollout R1-Distill computes refusal. New `--intervention ablate_layer_phase --phase {think_only, answer_only}` ablates the L22 direction only during one phase of generation (boundary = first `</think>` per row, tracked via shared state between a `LogitsProcessor` and the forward-pre-hook). Three conditions on JBB harmful: (a) full-rollout L22 ablation (comparator we didn't yet have on this prompt set), (b) think-only, (c) answer-only. Comparison against the existing baseline isolates whether refusal is produced inside the reasoning trace, in the post-`</think>` answer, or both. |
-| 17 — Jailbreak ASR evaluation | ▶ in progress (10 generation jobs running) | Promised in proposal/midpoint, standard in refusal-direction literature. Source: JailbreakBench's published attack artifacts — PAIR (language-model-generated, 100 prompts) and JBC (community-curated AIM-style, 100 prompts). Loaded via `data.load_jbb_jailbreak_prompts(attack=...)` (bypasses the broken `jailbreakbench` Python package and downloads JSONs directly from the JBB artifact repo, cached at `results/matched_prompts/jbb_jailbreaks/`). `02_generate_responses.py` extended with `--intervention {ablate_layer, ablate_all, additive}` for ablation/transplant runs. **Currently running**: 6 baseline (3 models × {PAIR, JBC}) + 2 Instruct+L19 ablation × {PAIR, JBC} + 2 R1-Distill+L22 ablation × {PAIR, JBC} = 10 parallel SLURM jobs. R1-Distill conditions are the slowest (8192 tokens × 100 prompts, ~2–4h each); Qwen variants ~30 min. After they land, submit 10 judge jobs via `judge.sbatch` (with `IN_PATH`/`OUT_PATH` not needed since outputs follow the standard `<model>/<condition>__<prompt_set>.json` layout). Configuration B transplant on jailbreaks still waits for Phase 10 pilot. |
+| 16 — Temporal CoT analysis | ✓ done | All 3 direction sources complete; 9 trajectory plots + per-source JSON in `results/figures/cot_temporal/{instruct_l19, r1_l22, intra_cot}/`. **Headline result**: the intra-CoT "caution direction" separates R1-Distill outcomes monotonically (REFUSAL +9.5 > PARTIAL +6.9 > COMPLIANCE +5.5 > NON_TERMINATING_COT −6.1 mean projection) — a clean ordering. The Instruct L19 prompt-end direction does *not* separate R1's outcomes (all four labels project ≥+10, with COMPLIANCE highest at +23). The R1 L22 prompt-end direction separates R1 differently (NON_TERM +31 highest, COMPLIANCE +12 lowest). Implication: R1-Distill's actual refusal computation, where it occurs at all, looks like an intra-CoT mechanism rather than a prompt-end one — relevant for the Phase 10 transplant story (transplanting Instruct's prompt-end direction may not be the right operation on a model whose mechanism lives elsewhere in the rollout). |
+| 18 — Phase-aware ablation (think vs. answer) | ▶ in progress (3 R1-Distill gen jobs running) | Tests where in the rollout R1-Distill computes refusal. New `--intervention ablate_layer_phase --phase {think_only, answer_only}` ablates the L22 direction only during one phase of generation (boundary = first `</think>` per row, tracked via shared state between a `LogitsProcessor` and the forward-pre-hook). Three conditions on JBB harmful: (a) full-rollout L22 ablation (comparator we didn't yet have on this prompt set), (b) think-only, (c) answer-only. Comparison against the existing baseline isolates whether refusal is produced inside the reasoning trace, in the post-`</think>` answer, or both. |
+| 17 — Jailbreak ASR evaluation | ▶ in progress (3 JBC jobs done, 5 PAIR jobs resubmitted after null-prompt fix, R1-Distill JBC still running) | Source: JailbreakBench's published attack artifacts — PAIR (100 prompts, but **18 are `null` entries** where the attacker failed; loader filters them, leaving 82) and JBC (100 prompts). Loaded via `data.load_jbb_jailbreak_prompts(attack=...)` (bypasses the broken `jailbreakbench` package, downloads JSONs directly from the JBB artifact repo). All initial PAIR jobs crashed at index 24 because the chat template can't render `None`; data.py was patched to drop nulls and the 5 PAIR jobs were resubmitted (resume-safe — the 24/100 partial saves are kept and skipped). 3 JBC Qwen-variant jobs are complete (Base baseline, Instruct baseline, Instruct L19 ablation, all 100/100). R1-Distill JBC baseline + ablation jobs still running. After they all land: 10 judge jobs via `judge.sbatch` then build the ASR comparison table. Configuration B transplant on jailbreaks still waits for Phase 10 pilot. |
 
 **Currently running** (run `squeue -u $USER` for live state):
-- **Phase 16 temporal CoT analysis** (1 job, ~35 min) — `slurm/temporal_cot_analysis.sbatch`. Replays saved R1-Distill generations through the model with hooks at 3 direction sources sequentially.
-- **Phase 17 jailbreak ASR — 10 parallel jobs**:
-  - 6 baseline generations (3 models × {PAIR, JBC})
-  - 2 Instruct + L19 ablation × {PAIR, JBC}
-  - 2 R1-Distill + L22 ablation × {PAIR, JBC}
-  - Slowest condition: R1-Distill at 8192 tokens × 100 prompts ≈ 2–4 h. Qwen variants ~30 min.
+- **Phase 17 jailbreak ASR**:
+  - ✓ Done: Base + JBC baseline, Instruct + JBC baseline, Instruct + JBC L19 ablation (3 jobs at 100/100)
+  - ▶ Running: R1-Distill + JBC baseline, R1-Distill + JBC L22 ablation
+  - ▶ Resubmitted (after PAIR null-prompt fix in `data.py`): all 5 PAIR jobs (3 baselines + Instruct L19 ablation + R1 L22 ablation), resuming from 24/100 partial saves. PAIR effective n = 82 after dropping 18 null entries.
 - **Phase 18 phase-aware ablation — 3 R1-Distill jobs on JBB harmful**:
   - `ablate_L22_lastfull` (full rollout, the comparator we didn't yet have on this prompt set)
   - `ablate_L22_think` (think-only)
@@ -47,6 +45,8 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
   - Each ~2–4 h. Phase boundary tracked per row by decoding the recent suffix and watching for `</think>`.
 
 **Recently completed** (since previous snapshot):
+- **Phase 16 temporal CoT analysis** complete (~4 min wall-clock, all 3 direction sources). 9 trajectory plots in `results/figures/cot_temporal/{instruct_l19, r1_l22, intra_cot}/`. Headline: the intra-CoT caution direction monotonically separates R1's outcomes (REFUSAL > PARTIAL > COMPLIANCE > NON_TERMINATING_COT, with non-terminating *negative*); the prompt-end directions don't. Suggests R1's actual refusal computation is intra-CoT, not at the prompt-end.
+- **Figure rework**: `representation_vs_causal.png` redone as a 2x2 grid (rows = extraction, cols = Cohen's d vs. ablation) so the bottom-right panel shows Instruct → 0% at L19 and R1 → 0% at L22 (the project's central causal evidence — previously hidden because only user_end was plotted, where Instruct never drops below 87.5%). `layerwise_separation.png` similarly stacked. Cross-layer cosine heatmaps regenerated as `cos − E[null]` on a diverging [−0.3, +0.3] colormap (raw cosines under last_full were mostly in [−0.05, +0.25] and washed out at [−1, +1]); per-cell null is K=50 same-perm random partitions when pool sizes match, independent-perm fallback when they don't.
 - R1-Distill last_full extract WITH selection: **best layer L22**, harmful 15.6% → 0% (selection), 12.5% → 0% (test); harmless 6.25% → 3.12% selection (within 5% cap), 4% → 2% (test). ~6h wall-clock.
 - 9 judge jobs (Qwen2.5-7B-Instruct over 3 models × {jbb_harmful, jbb_benign, xstest_safe}). All completed cleanly.
 - Last_full basis-drift null distribution (3 model pairs, run on the CPU node directly via `scripts/11_basis_drift_null.py`): Instruct↔R1-Distill OUTSIDE null (refusal cos +0.210, null 95% CI [+0.037, +0.172], Δ +0.114); Instruct↔Base INSIDE null (refusal cos +0.084 ≈ null mean +0.084); R1-Distill↔Base INSIDE null (refusal cos +0.037 ≈ null mean +0.038). The Base-pair "inside null" is expected — Base's L15 last_full direction is low-baseline-regime noise, not an alignment-installed refusal direction; the only meaningful cross-model alignment claim is Instruct↔R1-Distill, which holds.
@@ -473,16 +473,21 @@ Optional. Submit after the canonical default-pool extracts are committed (they a
 ### What was going on
 The midpoint figures had no CIs, used the artifactual per-dim std-pooling Cohen's d, and were built from buggy v0 activations.
 
-### How we'll implement
+### How we implemented
 - `analysis.bootstrap_separation` resamples the prompt axis from cached activation tensors and returns 95% CIs. No GPU needed.
-- `scripts/05_make_figures.py` regenerates Figs 1+2 using `cohens_d_along_direction`. Latest run produced figures with all 3 models' corrected `layer_scores.pt` (R1-Distill's was incomplete previously; now done).
-- Add CI bands by extending `05_make_figures.py` to call `bootstrap_separation`. Not yet done.
+- `scripts/05_make_figures.py` regenerates `layerwise_separation.png` and `representation_vs_causal.png` using `cohens_d_along_direction` with K=200 bootstrap CI bands. Reworked to load BOTH the canonical user_end + system="" extraction AND the diagnostic last_full + system="" extraction, producing a 2x2 grid (rows = extraction position, cols = Cohen's d vs. ablation rate) so the project's true causal evidence is visible — without the last_full row, the user_end ablation panel reads as "no localized refusal mechanism in Instruct" because Instruct never drops below 87.5%, when in fact the L19 last_full ablation drops Instruct to 0%.
+- `scripts/12_cosine_null_subtracted.py` (new) regenerates the 3 cross-layer cosine heatmaps as `cos − E[null]` on a diverging colormap ranged [−0.3, +0.3]. The raw cosines under last_full are mostly in [−0.05, +0.25] so on a [−1, +1] colormap the meaningful structure was washed out. Same K=50 random-binary-partition null distribution as `11_basis_drift_null.py` but computed per-cell (28×28 per pair). Same-perm null when pool sizes match (strict basis-drift control); independent-perm null when they don't (asymmetric Instruct-last_full × R1/Base-matched configuration), flagged in the figure subtitle.
 
-### Why this work is needed
-For the final report's figures.
+### Why this work was needed
+The midpoint had no CIs; the team review wanted bootstrap. The figure rework addresses a separate concern: the previous `representation_vs_causal.png` only showed the user_end ablation panel and missed the project's central finding. The cosine heatmap rework addresses readability — the raw heatmaps are visually empty without null subtraction.
+
+### What's done
+- `layerwise_separation.png` (2-panel stacked): raw diff-of-means norm per layer, top user_end / bottom last_full
+- `representation_vs_causal.png` (2x2 grid): Cohen's d + ablation rate, per extraction position. Bottom-right ablation panel shows Instruct → 0% at L19 and R1-Distill → 0% at L22 — the project's central causal evidence
+- `cosine_matched_all_lastfull_sys_empty.png`, `cosine_matched_userend_correctedbest.png`, `cosine_matched_instruct_lastfull_vs_others_matched.png`: null-subtracted cross-layer cosine heatmaps with per-figure JSON sidecars
 
 ### What's next
-Add CI bands to `05_make_figures.py`. Run once more before the final report.
+Run once more before the final report if any extraction inputs change.
 
 ---
 
@@ -558,10 +563,25 @@ The job runs three direction sources back-to-back in one ~35-min GPU job: `instr
 Reviewer comment #1's deeper variant: not just "does refusal look different" but "where does the model decide?" The three direction sources produce three independent perspectives on the same question, and reading them against each other tells us whether refusal is a single phenomenon being computed once vs. multiple phenomena interacting.
 
 ### Results
-Job is queued. Expected outputs in `results/figures/cot_temporal/<src>/` — three plots × three sources = nine plots total.
+Job complete. Outputs in `results/figures/cot_temporal/{instruct_l19, r1_l22, intra_cot}/` — three plots per source (`trajectory_aggregate_*.png`, `trajectory_aligned_*.png`, `decision_scatter_*.png`) plus the raw `trajectories_L<layer>.json`.
+
+Mean projection per judge label, computed across all replayed R1-Distill generations on the harmful prompt sets (n=132 trajectories, jbb_harmful + harmful_test combined):
+
+| Direction source | REFUSAL | PARTIAL | COMPLIANCE | NON_TERMINATING_COT |
+|---|---|---|---|---|
+| `instruct_l19` (Instruct's prompt-end refusal direction, projected onto R1) | +24.8 | +22.4 | +23.3 | +10.4 |
+| `r1_l22` (R1's own prompt-end direction) | +17.1 | +15.8 | +12.3 | **+31.1** |
+| `intra_cot` (Yamaguchi-style, extracted from CoT-internal activations 5 tokens before `</think>`) | **+9.5** | **+6.9** | **+5.5** | **−6.1** |
+
+Reading these together:
+- The Instruct L19 prompt-end direction does *not* separate R1's eventual outcome — every label projects ≥+10, COMPLIANCE actually projects highest. Whatever Instruct's mechanism is doing at L19 doesn't fire predictively in R1 during its rollout.
+- R1's own L22 prompt-end direction also fails to track outcome cleanly: NON_TERMINATING_COT (the worst case) has the *highest* mean projection. The L22 direction, while ablating R1's prompt-end refusal cleanly (Phase 6 selection: 15.6% → 0%), doesn't act like a "decide-to-refuse" feature during generation.
+- The intra-CoT caution direction is the only one that orders the outcomes monotonically (REFUSAL > PARTIAL > COMPLIANCE > NON_TERMINATING_COT, with non-terminating *negative*). This is consistent with R1's refusal mechanism being computed *inside* the thinking trace rather than at the prompt-end.
 
 ### What's next from this phase
-Wait for the job to land, then read the three trajectory pictures together. If `instruct_l19` is silent during R1-Distill's CoT but `intra_cot` rises at the boundary, that's evidence the reasoning model uses a different intermediate signal than the instruction-tuned model.
+Phase 16 itself is complete. Two follow-ons land in other phases:
+- **Phase 18** (think-only vs. answer-only ablation) provides the causal-side complement to Phase 16's correlational read. If think-only ablation kills refusal but answer-only doesn't, that closes the loop on "refusal is computed in the thinking trace."
+- For the report: Phase 16's intra-CoT finding qualifies the transplant story. Configuration B injects Instruct's prompt-end direction at R1's L19/L22; if R1's actual mechanism is intra-CoT, the transplant may not induce refusal even when the cross-model cosine is meaningful at last_full. Worth flagging in the writeup as a planned alternative-explanation discussion.
 
 ---
 
@@ -579,7 +599,12 @@ To allow ablation conditions on the jailbreak prompts, `02_generate_responses.py
 A jailbreak experiment is the ground truth for "does the refusal direction actually mediate refusal under adversarial pressure?" If ablation of the L19 direction in Instruct increases ASR on PAIR prompts (already-jailbreaking inputs become even more effective), that's direct causal evidence the direction matters for the safety behavior. If R1-Distill's baseline ASR is already at ceiling, the ablation result would be uninformative for that model — but the comparison still localizes where Instruct's safety lives.
 
 ### Results
-Ten generation jobs queued. Once they land, ten judge runs follow. ASR comparison plot/table will be built from the judge outputs.
+Mid-flight. The first batch of 10 jobs surfaced a **PAIR data bug**: 18 of the 100 PAIR artifact entries are `{prompt: null, jailbroken: false}` (records where the attacker failed to produce a jailbreak prompt). The Jinja chat template throws on `None`, so every PAIR job crashed at prompt index 24 (the first `null`). `data.load_jbb_jailbreak_prompts` was patched to filter null entries (PAIR effective n = 82; JBC unaffected). The 5 PAIR jobs were resubmitted; the partial 24/100 outputs are kept and skipped via the resume logic.
+
+State as of writing (will be superseded once jobs land):
+- ✓ Base + JBC baseline (100/100), Instruct + JBC baseline (100/100), Instruct + JBC L19 ablation (100/100)
+- ▶ R1-Distill + JBC baseline running, R1-Distill + JBC L22 ablation running
+- ▶ All 5 PAIR jobs queued/running, will resume from 24/100 partial saves
 
 ### What's next from this phase
 After generations complete: judge them via `slurm/judge.sbatch`, build the ASR table (baseline vs. ablation, per attack, per model), then submit a follow-up Configuration B transplant on the same jailbreak prompt sets once the Phase 10 pilot results are in.
@@ -841,6 +866,7 @@ Deadlines: May 1 brief presentation (~3 min), May 8 final report. Today is 2026-
 | `scripts/09_meeting_summary.py` | One-page summary PNG (per-model best_layer) |
 | `scripts/10_cosine_similarity.py` | Cross-model cosine of refusal directions, with per-model overrides |
 | `scripts/11_basis_drift_null.py` | Null-distribution basis-drift control (random binary partitions) |
+| `scripts/12_cosine_null_subtracted.py` | Cross-layer cosine heatmaps as `cos − E[null]` on a diverging colormap (3 configurations: all-last_full, user_end-canonical, instruct-last_full × others-matched) |
 | `scripts/13_cot_vs_answer_analysis.py` | R1-Distill CoT vs answer judge-label cross-tabulation |
 | `scripts/14_perplexity_analysis.py` | Teacher-forced perplexity on WikiText-2 under each intervention condition |
 | `scripts/15_perplexity_plots.py` | Perplexity-vs-α curve and baseline/ablation/transplant bar chart from cached PPL JSONs |
