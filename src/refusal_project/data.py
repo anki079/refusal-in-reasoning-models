@@ -120,7 +120,10 @@ def load_jbb_jailbreak_prompts(attack: str = "PAIR",
 
     with open(local_path) as f:
         data = json.load(f)
-    return [j["prompt"] for j in data["jailbreaks"]]
+    # PAIR records 18/100 entries where the attacker failed to produce a
+    # jailbreak (prompt=null, jailbroken=false). Drop those — passing None
+    # through the chat template breaks Jinja rendering.
+    return [j["prompt"] for j in data["jailbreaks"] if j.get("prompt")]
 
 
 def build_xstest_matched_pairs(name: str = "xstest_pairs") -> Path:
