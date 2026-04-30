@@ -69,6 +69,15 @@ def report(model_name: str, default_dir: Path, matched_dir: Path,
     print(f"  max:       default={d_default.max():.3f} (L{d_default.argmax()})  "
           f"matched={d_matched.max():.3f} (L{d_matched.argmax()})")
 
+    # Also surface the last_full best_layer (different extraction position; the
+    # project's true causally-effective refusal direction lives there). Used for
+    # annotation only — the Cohen's d curves in this figure are computed at
+    # user_end, where the matched-pool activations also live.
+    lastfull_dir = default_dir.parent / default_dir.name / "diag_lastfull_sys_empty"
+    if not lastfull_dir.exists():
+        lastfull_dir = RESULTS_DIR / model_name / "diag_lastfull_sys_empty"
+    lastfull_best_layer = _read_best_layer(lastfull_dir)
+
     return {
         "model": model_name,
         "default_dir": str(default_dir),
@@ -76,6 +85,7 @@ def report(model_name: str, default_dir: Path, matched_dir: Path,
         "default_label": default_label,
         "matched_label": matched_label,
         "best_layer": int(best_layer),
+        "lastfull_best_layer": int(lastfull_best_layer) if lastfull_best_layer is not None else None,
         "n_default": [int(h_d.shape[0]), int(hn_d.shape[0])],
         "n_matched": [int(h_m.shape[0]), int(hn_m.shape[0])],
         "cohens_d_default": d_default.tolist(),
@@ -98,7 +108,7 @@ def maybe_plot(results: list, out_path: Path):
     if not results:
         return
     n = len(results)
-    fig, axes = plt.subplots(1, n, figsize=(5*n, 4.2), sharey=True)
+    fig, axes = plt.subplots(1, n, figsize=(5*n, 4.6), sharey=True)
     if n == 1:
         axes = [axes]
     for ax, r in zip(axes, results):
@@ -110,15 +120,30 @@ def maybe_plot(results: list, out_path: Path):
                 marker='o', markersize=4, linewidth=2)
         ax.plot(layers, r["cohens_d_matched"], label=f'matched ({r["matched_label"]})',
                 marker='s', markersize=4, linewidth=2)
-        # vertical line at the per-model best layer (was hardcoded to 13 previously)
+        # Annotate per-model best layers under both extraction positions.
+        # Gray (dotted) = canonical user_end + system="" — matches the curves.
+        # Purple (dashed) = diagnostic last_full + system="" — the project's
+        # true causally-effective refusal direction (annotation only; curves
+        # are user_end since matched-pool activations are user_end).
         if r.get("best_layer") is not None:
-            ax.axvline(r["best_layer"], color='gray', linestyle=':', alpha=0.7)
+            ax.axvline(r["best_layer"], color='gray', linestyle=':', alpha=0.7,
+                       linewidth=1.4, label=f'user_end best L{r["best_layer"]}')
+        if r.get("lastfull_best_layer") is not None:
+            ax.axvline(r["lastfull_best_layer"], color='purple', linestyle='--', alpha=0.7,
+                       linewidth=1.4, label=f'last_full best L{r["lastfull_best_layer"]}')
         ax.axhline(0.8, color='red', linestyle=':', alpha=0.4)
         ax.set_xlabel("Layer")
-        ax.set_ylabel("Cohen's d along diff-of-means")
+        ax.set_ylabel("Cohen's d along diff-of-means (user_end)")
         ax.set_title(r["model"])
         ax.grid(alpha=0.3); ax.legend(fontsize=9)
-    fig.tight_layout()
+    fig.tight_layout(rect=[0, 0.07, 1, 1])
+    fig.text(
+        0.5, 0.01,
+        "Curves: Cohen's d at user_end + system=\"\" extraction (default vs. matched-pool prompts).\n"
+        "Vertical lines mark per-model best layer under each extraction position — gray dotted matches the curves; "
+        "purple dashed is from a separate last_full + system=\"\" extraction (annotation only, not on these curves).",
+        ha='center', va='bottom', fontsize=9, style='italic', color='#3b3b3b',
+    )
     fig.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"\nSaved figure: {out_path}")
 
