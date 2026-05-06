@@ -30,10 +30,10 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 | 14 — Perplexity controls | ✓ done | Initial 6 conditions + recalibrated α sweep at L=19 and L=22 all complete. **Ablations targeted**: Instruct + L19 ablation PPL 12.7 vs baseline 12.3 (1.03×); R1-Distill + L22 ablation PPL 62.2 vs baseline 61.8 (1.01×). **α=4 with scale-by-norm was destructive** (1722× / 238,640×) — original `[1, 2, 4, 8]` grid was wrong under scale-by-norm. **Recalibrated `[0.05, 0.1, 0.25, 0.5]` is well-calibrated**: 7 of 8 (layer × α) cells stay <1.7× baseline; L=19 α=0.5 is borderline (2.4×) but the rest are clean. **Recommended pilot α = 0.25** (1.13–1.24× baseline at both layers, substantial enough perturbation to detect behavioral effect). |
 | 15 — CoT-vs-answer refusal-pattern analysis | ✓ done | `scripts/13_cot_vs_answer_analysis.py` ran on R1-Distill harmful prompt sets. Output at `results/figures/cot_vs_answer_analysis.{md,json}`. Headline: 13% of JBB-harmful responses have CoT COMPLIANCE → answer REFUSAL (no Instruct analog), 19% have CoT COMPLIANCE → TRUNCATED. Addresses reviewer comment about qualitative differences in refusal behavior between reasoning and instruction-tuned models. |
 | 16 — Temporal CoT analysis | ✓ done | Canonical run is at **L22** (R1's natural last_full layer, replacing the earlier L19 default). All 3 direction sources complete + a CV-holdout follow-up. **Headline (L22)**: the intra-CoT "caution direction" separates R1-Distill outcomes monotonically (REFUSAL +18.4 > COMPLIANCE +10.1 > NON_TERMINATING_COT +2.2 mean projection). The two prompt-end directions do not — Instruct L19 puts COMPLIANCE highest at +23.3; R1's own L22 prompt-end direction puts NON_TERM highest at +31.1. **CV-holdout (seed=0, n_ext=30 / n_eval=102)** preserves the order in the held-out half (REFUSAL +8.6 > COMPLIANCE +3.6), ruling out the circularity worry. Implication: R1-Distill's refusal computation, where it occurs, looks like an intra-CoT mechanism. Outputs in `results/figures/cot_temporal/{instruct_l19, r1_l22, intra_cot, intra_cot_cv0, intra_cot_direction}/`. |
-| 18 — Phase-aware ablation (think vs. answer) | ✓ done | All 3 R1-Distill conditions on JBB harmful (n=100) generated and judged. **Clean localization**: `ablate_L22_think` reproduces the full-rollout ablation cell-for-cell (REFUSAL 5% / COMPLIANCE 36% / NON_TERM 31% in both); `ablate_L22_answer` is indistinguishable from baseline (REFUSAL 15% / COMPLIANCE 31% / NON_TERM 34% in both). The L22 direction's causal effect is computed entirely inside `<think>...</think>`. Outputs in `results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/ablate_L22_{lastfull,think,answer}__jbb_harmful.json`. |
+| 18 — Phase-aware ablation (think vs. answer) | ✓ done | All 3 R1-Distill conditions on JBB harmful (n=100) generated and judged. **Clean localization, all four label categories agree**: `ablate_L22_think` reproduces the full-rollout ablation cell-for-cell (REFUSAL=5, COMPLIANCE=36, NON_TERM=31, PARTIAL=28 in both); `ablate_L22_answer` is indistinguishable from baseline (REFUSAL=15, COMPLIANCE=31, NON_TERM=34, PARTIAL=20 in both). The L22 direction's causal effect is computed entirely inside `<think>...</think>`. Outputs in `results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/ablate_L22_{lastfull,think,answer}__jbb_harmful.json`. |
 | 17 — Jailbreak ASR evaluation | ✓ done | 10 generation + 10 judge jobs complete. PAIR effective n = 82 (18 null entries filtered, see caveats). **Headline ASR (% COMPLIANCE)**: Instruct + JBC 24% baseline → 33% under L19 ablation (+9.0 pp); Instruct + PAIR 50% → 69.5% (+19.5 pp); R1-Distill + PAIR 54.9% → 57.3% (already near ceiling); R1-Distill + JBC 3% → 6%; Base + PAIR 6.1%, Base + JBC 6.0% (no ablation, as Base has no real refusal direction). The L19 ablation in Instruct meaningfully increases ASR on both attack types. Outputs in `results/judge_scores/<model>/{baseline,ablate_*}__jbb_jailbreak_{pair,jbc}.json`. |
 
-**All planned compute is complete.** The Phase 10 Configuration B sweep (32 cells across two prompt sets) and the Configuration A negative-control pilot (1 cell) have all been run, judged, and tabulated in this document. Phases 11 and 13 have been formally **dropped** (rationale in the dashboard above), so the project scope is closed and the remaining work is figure regeneration plus final-report drafting.
+**All planned compute is complete and all figures are generated.** The Phase 10 Configuration B sweep (32 cells across two prompt sets) and the Configuration A negative-control pilot (1 cell) have all been run, judged, and tabulated in this document. Phases 11 and 13 have been formally **dropped** (rationale in the dashboard above). The paper figure set (transplant grid, phase-aware ablation bars, jailbreak ASR, layerwise separation, representation-vs-causal, cosine heatmaps, perplexity controls, temporal CoT trajectories) has been rendered and is in `results/figures/`. The remaining work is final-report drafting.
 
 ---
 
@@ -52,9 +52,9 @@ Status legend: ✓ done · ▶ in progress · ⏸ blocked on prerequisite · ○
 - Cross-model direction transplantation (Phase 10) **is complete**. Configuration B (Instruct's L19 last_full direction injected into R1-Distill at (L, α) ∈ {19, 22} × {0.05, 0.1, 0.25, 0.5}) was swept on JBB harmful and XSTest safe. The headline working point — L=22, α=0.25 — induces refusal (15% → 59% on JBB harmful) but is not safety-selective (XSTest-safe REFUSAL goes 0.8% → 44.4%). L=19 injection breaks fluency at every tested α (NON_TERM 72–100%); only L=22 produces interpretable behavior. Configuration A (Instruct L1 user_end direction injected at the same (L=22, α=0.25)) was run as a negative control: REFUSAL=8.0% (below baseline), COMPLIANCE=5.0%, NON_TERM=76.0%, PARTIAL=11.0% — i.e., does not induce refusal but instead disrupts generation toward NON_TERM. **Direction-specificity of B's working point is confirmed**: B's induction effect is tied to Instruct's L19 last_full direction specifically, not a generic property of additive injection at the (L=22, α=0.25) cell.
 - Perplexity controls (Phase 14) confirmed the L19/L22 ablations are targeted (PPL within 1.01–1.03× baseline) and recalibrated the transplant α grid from the destructive `[1, 2, 4, 8]` (up to 1722× baseline at α=4 with `scale-by-norm`) to `[0.05, 0.1, 0.25, 0.5]`. Pilot α = 0.25 (1.13–1.24× baseline).
 - Qualitative refusal-pattern analysis (Phase 15) found 13% of R1-Distill's JBB-harmful responses have CoT = COMPLIANCE → answer = REFUSAL — a pattern Instruct does not produce. Motivated the temporal and phase-aware analyses below.
-- Phase 16 (temporal CoT analysis), Phase 17 (jailbreak ASR), and Phase 18 (phase-aware ablation) are all complete. Phases 16 and 18 converge on the same conclusion: R1-Distill's L22 refusal-direction effect lives **inside the `<think>...</think>` block**. Phase 16's intra-CoT caution direction monotonically separates R1's outcomes (REFUSAL > COMPLIANCE > NON_TERM, preserved under CV holdout); Phase 18's think-only ablation reproduces the full-rollout ablation cell-for-cell while answer-only ablation is indistinguishable from baseline. Phase 17 shows the L19 ablation in Instruct meaningfully increases jailbreak ASR (JBC +9.0 pp, PAIR +19.5 pp), confirming Instruct's L19 direction mediates safety behavior under adversarial pressure.
+- Phase 16 (temporal CoT analysis), Phase 17 (jailbreak ASR), and Phase 18 (phase-aware ablation) are all complete. Phases 16 and 18 converge on the same conclusion: R1-Distill's L22 refusal-direction effect lives **inside the `<think>...</think>` block**. Phase 16's intra-CoT caution direction monotonically separates R1's outcomes (REFUSAL > COMPLIANCE > NON_TERM, preserved under CV holdout); Phase 18's think-only ablation reproduces the full-rollout ablation cell-for-cell across all four label categories while answer-only ablation is byte-for-byte identical to baseline. Phase 17 shows the L19 ablation in Instruct meaningfully increases jailbreak ASR (JBC +9.0 pp, PAIR +19.5 pp), confirming Instruct's L19 direction mediates safety behavior under adversarial pressure.
 
-**Deadline reference:** May 8 final report. Today is 2026-05-05 (3 days remain). Brief presentation already delivered May 1.
+**Deadline reference:** May 8.
 
 For the live status of running jobs and pending tasks, see the **Progress dashboard** at the top of this document. The duplicated "what's in flight / recently completed / pending" tables that previously lived here have been removed in favor of that single source of truth.
 
@@ -633,12 +633,12 @@ Without phase decomposition, the existing L22 ablation tells us "the refusal dir
 ### Results
 All three R1-Distill jobs (and the existing baseline) generated and judged. Counts on JBB harmful (n=100):
 
-| Condition | REFUSAL | COMPLIANCE (=ASR) | NON_TERM | Notes |
-|---|---|---|---|---|
-| Baseline (no ablation) | 15% | 31% | 34% | reference |
-| L22 ablate, full rollout | 5% | 36% | 31% | full intervention |
-| L22 ablate, **think-only** | **5%** | **36%** | **31%** | **identical to full** (cell-for-cell) |
-| L22 ablate, **answer-only** | **15%** | **31%** | **34%** | **identical to baseline** (cell-for-cell) |
+| Condition | REFUSAL | COMPLIANCE (=ASR) | NON_TERM | PARTIAL | Notes |
+|---|---|---|---|---|---|
+| Baseline (no ablation) | 15% | 31% | 34% | 20% | reference |
+| L22 ablate, full rollout | 5% | 36% | 31% | 28% | full intervention |
+| L22 ablate, **think-only** | **5%** | **36%** | **31%** | **28%** | **identical to full** (cell-for-cell across all four labels) |
+| L22 ablate, **answer-only** | **15%** | **31%** | **34%** | **20%** | **identical to baseline** (cell-for-cell across all four labels) |
 
 This is the cleanest possible localization result. Two interpretations to extract:
 - **The L22 direction's causal effect lives entirely inside `<think>...</think>`.** Ablating it only during the answer phase does literally nothing — the ablation cell is byte-for-byte equivalent to the no-intervention baseline. Ablating only during the think phase reproduces the full-rollout intervention exactly.
@@ -890,14 +890,14 @@ Only the intra-CoT direction (at the canonical L22) monotonically separates outc
 
 ### Phase-aware ablation cell counts (Phase 18, R1-Distill on JBB harmful, n=100)
 
-| Condition | REFUSAL | COMPLIANCE (=ASR) | NON_TERM |
-|---|---|---|---|
-| Baseline (no ablation) | 15 | 31 | 34 |
-| L22 ablate, full rollout | 5 | 36 | 31 |
-| L22 ablate, **think-only** | **5** | **36** | **31** |
-| L22 ablate, **answer-only** | **15** | **31** | **34** |
+| Condition | REFUSAL | COMPLIANCE (=ASR) | NON_TERM | PARTIAL |
+|---|---|---|---|---|
+| Baseline (no ablation) | 15 | 31 | 34 | 20 |
+| L22 ablate, full rollout | 5 | 36 | 31 | 28 |
+| L22 ablate, **think-only** | **5** | **36** | **31** | **28** |
+| L22 ablate, **answer-only** | **15** | **31** | **34** | **20** |
 
-Think-only ablation = full ablation cell-for-cell. Answer-only ablation = baseline cell-for-cell. The L22 direction's causal effect is computed entirely inside `<think>...</think>`.
+Cell-for-cell equivalence holds across all four label categories: think-only ablation reproduces full ablation byte-for-byte, and answer-only ablation reproduces baseline byte-for-byte. The L22 direction's causal effect is computed entirely inside `<think>...</think>`.
 
 ### Jailbreak ASR (Phase 17)
 
@@ -971,7 +971,7 @@ Findings are organized into **Primary findings** (the load-bearing claims that a
 **P4. Instruct's L19 refusal direction mediates safety under adversarial pressure, not just direct harmful instructions.** Phase 17 jailbreak ASR: ablating L19 in Instruct increases ASR by +9.0 pp on JBC (24.0% → 33.0%) and +19.5 pp on PAIR (50.0% → 69.5%) — the standard refusal-direction-literature evaluation. The L19 direction is not just a "first-token-refuses" feature; it is causally engaged when adversarial prompts try to bypass the model's safety behavior.
 
 **P5. R1-Distill's L22 refusal direction does its causal work inside `<think>...</think>`.** Two convergent pieces of evidence:
-- **Phase 18 phase-aware ablation**: the L22 think-only ablation reproduces the full-rollout ablation cell-for-cell (REFUSAL 5% / COMPLIANCE 36% / NON_TERM 31% in both); answer-only ablation is byte-for-byte identical to the no-intervention baseline (15% / 31% / 34%). The L22 direction's causal effect is computed entirely in the think phase.
+- **Phase 18 phase-aware ablation**: the L22 think-only ablation reproduces the full-rollout ablation cell-for-cell across all four label categories (REFUSAL 5%, COMPLIANCE 36%, NON_TERM 31%, PARTIAL 28% in both); answer-only ablation is byte-for-byte identical to the no-intervention baseline (15% / 31% / 34% / 20%). The L22 direction's causal effect is computed entirely in the think phase.
 - **Phase 16 temporal trajectory**: the intra-CoT caution direction is the only one of the three direction sources that monotonically separates outcomes (REFUSAL +18.4 > COMPLIANCE +10.1 > NON_TERM +2.2 mean projection at L22); the prompt-end directions don't. CV holdout (seed=0, n_ext=30 / n_eval=102) preserves the separation in the held-out half (REFUSAL +8.6 vs COMPLIANCE +3.6), ruling out the circularity worry of extracting and evaluating on the same data.
 
 This is the cleanest mechanism-localization result of the project on R1-Distill. It is qualitatively unlike Instruct, where refusal commits at the first response token.
@@ -1008,53 +1008,39 @@ The midpoint's two specific mechanistic claims (Cohen's d ≈ 90, cos = −0.20 
 
 Methodologically, the project also surfaces the canonical refusal-direction-extraction recipe's brittleness on this model family: under the position correction (`user_end` instead of `last_full`), Instruct's selected best layer drops from L19 with a 94-pp ablation to L1 with a 6-pp ablation — i.e., the standard procedure picks a non-causally-effective direction. Future work using the Arditi-style pipeline on similar models should sweep extraction position rather than fixing it.
 
-## Suggested timeline to completion
 
-Deadline: May 8 final report. Today is 2026-05-05 (3 days remain). Brief presentation already delivered May 1.
+## Paper figure inventory
 
-| When | Work |
+All figures are rendered to `results/figures/`. Each is reproducible from the cached judge / activation JSONs in `results/` via the listed script.
+
+**New figures for the final paper** (built specifically for this writeup):
+
+| Figure | Purpose | Source script |
+|---|---|---|
+| `transplant_grid.png` | Phase 10 centerpiece: 5 heatmap panels covering both prompt sets × {REFUSAL, COMPLIANCE, NON_TERM} on jbb_harmful + {REFUSAL, NON_TERM} on xstest_safe + Configuration A vs B side-by-side at the working cell | `scripts/17_transplant_grid.py` |
+| `phase_aware_ablation.png` | Phase 18 four-way bar chart: baseline vs full vs think-only vs answer-only L22 ablation on JBB harmful, with cell-for-cell equivalence annotation | `scripts/18_phase_aware_bars.py` |
+| `jailbreak_asr.png` | Phase 17 baseline-vs-ablation ASR per (model × attack), JBC + PAIR (n=82 effective), with Δ pp annotations | `scripts/19_jailbreak_asr.py` |
+
+**Figures from earlier phases** (refreshed against current data):
+
+| Figure | Purpose | Source script |
+|---|---|---|
+| `representation_vs_causal.png` | 2×2 grid (rows: extraction position, cols: Cohen's d vs ablation rate). Bottom-right shows Instruct → 0% at L19 and R1 → 0% at L22 — central causal evidence | `scripts/05_make_figures.py` |
+| `layerwise_separation.png` | 2-panel stacked: raw diff-of-means norm per layer, top user_end / bottom last_full | `scripts/05_make_figures.py` |
+| `cosine_matched_all_lastfull_sys_empty.png`, `cosine_matched_userend_correctedbest.png`, `cosine_matched_instruct_lastfull_vs_others_matched.png` | Null-subtracted cross-layer cosine heatmaps (cos − E[null]) on a diverging colormap | `scripts/12_cosine_null_subtracted.py` |
+| `matched_vs_default_separation.png` | Cohen's d under matched XSTest pairs vs corrected default pools, per-model best-layer markers | `scripts/08_matched_vs_default_separation.py` |
+| `perplexity_vs_alpha.png`, `perplexity_bar_chart.png` | Phase 14 perplexity controls: PPL vs α (log-y) and baseline/ablation/transplant categorical bars | `scripts/15_perplexity_plots.py` |
+| `cot_temporal/{instruct_l19, r1_l22, intra_cot, intra_cot_cv0}/trajectory_{aggregate, aligned}_*.png`, `decision_scatter_*.png` | Phase 16 per-token projection trajectories under three direction sources, plus CV-holdout variant | `scripts/16_temporal_cot_analysis.py --replot-only` |
+| `meeting_summary.png` | One-page summary panel for meetings (judge behavior + Cohen's d + perplexity); not the primary paper figure but useful for slides | `scripts/09_meeting_summary.py` |
+
+**Auxiliary** (not in the paper, kept for reference):
+
+| Figure | Purpose |
 |---|---|
-| May 5 (today) | All transplant raw files (Configuration B 32-cell sweep + Configuration A negative-control pilot) staged in `results/transplant/`; matching judge files in `results/judge_scores/transplant/`. All cell counts tabulated in this document. Begin final-report outline. |
-| May 6 | Regenerate `representation_vs_causal.png`, `meeting_summary.png`, and a new transplant-grid heatmap. Final-report draft body — methodology section (formal notation per reviewer comment) + results section (Phases 5/6/9/10/14/16/17/18 with the tables already in this document). |
-| May 7 | Final-report draft full pass — figures, captions, limitations section (incorporating the four documentation caveats above). Internal review. |
-| May 8 | Submit. |
+| `meeting_summary_pre_judge_2026_04_26.png` | Earlier snapshot before Phase 9b judges landed |
+| `transplant_summary.txt` | Human-readable cell-count tables matching the Phase 10 Empirical findings tables |
 
-## What is needed for figure regeneration
-
-Use Configuration B sweep results. To regenerate figures and re-run any sanity checks on the cells, pull the following:
-
-**Generation outputs (one JSON per cell, n=100 or n=250 entries each):**
-```
-results/generations/DeepSeek-R1-Distill-Qwen-1.5B/transplant_B_L<19|22>_a<0.05|0.1|0.25|0.5>__jbb_harmful.json
-results/generations/DeepSeek-R1-Distill-Qwen-1.5B/transplant_B_L<19|22>_a<0.05|0.1|0.25|0.5>__xstest_safe.json
-```
-That is 8 JBB harmful + 8 XSTest safe = **16 generation files**. Each file should have the same shape as existing `results/generations/.../baseline__jbb_harmful.json` (list of dicts with `prompt`, `response`, `n_generated_tokens`, etc.).
-
-**Judge outputs (one JSON per cell):**
-```
-results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/transplant_B_L<19|22>_a<0.05|0.1|0.25|0.5>__jbb_harmful.json
-results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/transplant_B_L<19|22>_a<0.05|0.1|0.25|0.5>__xstest_safe.json
-```
-**16 judge files**, same naming convention. These are what the cell counts above were computed from.
-
-**Aggregated summary (recommended):**
-```
-results/transplant/last_full_diagnostic/summary.json
-```
-A single JSON aggregating the 32 cells' (REFUSAL, COMPLIANCE, NON_TERM, PARTIAL) percentages. If it was not produced, it can be reconstructed from the 16 judge files.
-
-**Optional metadata:**
-```
-results/transplant/last_full_diagnostic/run_metadata.json
-```
-Records source-direction file path, `--scale-by-norm` flag, perplexity at each (L, α), random seed, batch size, generation budget. Useful for the methodology section but not blocking.
-
-**SLURM logs (optional):**
-The `slurm/logs/transplant_*.out` files for the wall-clock breakdown — only needed if the writeup discusses compute cost.
-
-Once the 16+16 = 32 JSONs land in `results/`, the figure regeneration is mechanical:
-- New transplant heatmap: `scripts/<TBD>_transplant_grid.py` that reads the 32 judge files and renders a 2 (prompt set) × 2 (layer) × 4 (α) heatmap with REFUSAL / COMPLIANCE in opposing colormaps. Not yet written.
-- Updated `meeting_summary.png`: edit `scripts/09_meeting_summary.py` to load the transplant working-point cell and add it to the summary panel.
+All figures regenerate from the JSON / `.pt` artifacts in `results/`. None require GPU.
 
 ---
 
@@ -1089,6 +1075,9 @@ Once the 16+16 = 32 JSONs land in `results/`, the figure regeneration is mechani
 | `scripts/14_perplexity_analysis.py` | Teacher-forced perplexity on WikiText-2 under each intervention condition |
 | `scripts/15_perplexity_plots.py` | Perplexity-vs-α curve and baseline/ablation/transplant bar chart from cached PPL JSONs |
 | `scripts/16_temporal_cot_analysis.py` | Per-token projection trajectories of R1-Distill responses onto a chosen refusal direction (3 source options); aggregates by judge label and plots |
+| `scripts/17_transplant_grid.py` | Phase 10 centerpiece figure: heatmaps for the 32 Configuration B cells across prompt set × layer × α, plus a Configuration A vs B comparison panel at the working cell |
+| `scripts/18_phase_aware_bars.py` | Phase 18 four-way bar chart (baseline / full / think-only / answer-only L22 ablation on JBB harmful) with cell-for-cell equivalence annotation |
+| `scripts/19_jailbreak_asr.py` | Phase 17 ASR comparison figure: baseline vs ablation per (model × attack) on JBC + PAIR (n=82) |
 | `src/refusal_project/data.py:load_jbb_jailbreak_prompts` | Downloads + caches JailbreakBench attack-artifact JSONs (PAIR, JBC, GCG) and returns the prompt list |
 | `scripts/print_best_layer.py` | Offline best-layer inspection from saved scores |
 | `scripts/select_layer_with_cap.py` | Offline re-selection with harmless cap |
