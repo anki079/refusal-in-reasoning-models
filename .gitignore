@@ -31,3 +31,4 @@ slurm/logs/
 *.swp
 .DS_Store
 PROGRESS-updated.md
+PROGRESS.md

@@ -64,10 +64,8 @@ scripts/                  # CLI driver scripts (numbered ~ pipeline order)
   03_run_judge.py
   04_transplant_sweep.py
   05_make_figures.py      # layerwise separation + representation_vs_causal
-  06_basis_drift_control.py
   07_judge_validation.py
   08_matched_vs_default_separation.py
-  09_meeting_summary.py   # auxiliary status panel; not a paper figure
   10_cosine_similarity.py
   11_basis_drift_null.py
   12_cosine_null_subtracted.py
