@@ -1,11 +1,8 @@
 """Offline re-selection of the best refusal direction layer using the saved
-per-layer ablated harmful + harmless scores. Use after running the corrected
-pipeline (which saves layer_scores_harmless.pt) or after manually scoring
-candidate directions.
+per-layer ablated harmful + harmless scores.
 
-For the legacy Colab data which doesn't have layer_scores_harmless.pt, this
-script can't help — the harmless side is missing and would need to be regenerated
-by running the per-layer ablation sweep on harmless_val.
+Requires `layer_scores.pt` and `layer_scores_harmless.pt` to be present in
+the model's output directory (both are saved by `scripts/01_extract_directions.py`).
 """
 import argparse
 import json
@@ -33,9 +30,8 @@ def main():
 
     if not sh_path.exists() or not shn_path.exists():
         raise SystemExit(
-            f"Missing {sh_path} or {shn_path}. Re-run the corrected pipeline "
-            f"(scripts/01_extract_directions.py) — the legacy notebook didn't "
-            f"save the harmless side of the per-layer sweep."
+            f"Missing {sh_path} or {shn_path}. Run scripts/01_extract_directions.py "
+            f"first — it saves both per-layer harmful and harmless ablation scores."
         )
 
     sh  = torch.load(sh_path).tolist()
@@ -44,7 +40,6 @@ def main():
     if args.baseline_harmless is None:
         with open(res_path) as f:
             res = json.load(f)
-        # Try both new and legacy field names
         baseline_hn = res.get("selection_baseline_harmless", res.get("baseline_harmless_refusal"))
         if baseline_hn is None:
             raise SystemExit(f"Could not read baseline harmless from {res_path}; pass --baseline-harmless")

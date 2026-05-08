@@ -7,7 +7,7 @@ refusal direction specifically, or is it just what cross-model cosines look
 like for ANY direction defined on these two models, due to basis drift through
 Math-1.5B continued pretraining + R1 SFT?
 
-Method (per team review feedback): K random binary partitions of the prompt
+Method: K random binary partitions of the prompt
 set. For each partition, compute each model's diff-of-means direction at its
 target layer between the two halves. The directions have no semantic meaning
 — they're random contrasts. Compute the cross-model cosine of each random

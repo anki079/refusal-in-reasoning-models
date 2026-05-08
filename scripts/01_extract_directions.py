@@ -54,10 +54,10 @@ def main():
                         'For cross-model comparability pass the same fixed string to all three models.')
     p.add_argument("--position", default="user_end", choices=["user_end", "last_full"],
                    help="user_end = last user-instruction content token (default, model-agnostic). "
-                        "last_full = last token of formatted prompt (legacy notebook behavior).")
+                        "last_full = last token of the chat-formatted prompt (Arditi-style).")
     p.add_argument("--harmless-cap", type=float, default=0.05,
                    help="Layer-selection cap on harmless-refusal increase (default 0.05). "
-                        "Pass a negative number to disable the cap (legacy harmful-only minimization).")
+                        "Pass a negative number to disable the cap (harmful-only minimization).")
     p.add_argument("--ablation-all-layers", action="store_true",
                    help="Project the candidate direction at every layer's input during selection "
                         "and test eval. Closer to Arditi's weight-orthogonalization than single-layer.")

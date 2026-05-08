@@ -11,17 +11,19 @@
 #SBATCH --requeue
 
 # One-off Instruct extraction with custom flags. No hardcoded --system override
-# (unlike extract_directions.sbatch). Use this for the L13 diagnostic experiments
-# that vary one correction at a time.
+# (unlike extract_directions.sbatch). Use this to vary one extraction
+# parameter at a time.
 #
 # Examples:
-#   # Reverse only the position change (keep system="" + bug fix + harmless cap)
+#   # last_full position with system="" (recovers Instruct's L19 causally-
+#   # effective direction; the canonical user_end pipeline picks L1 with only
+#   # a 6 pp ablation drop):
 #   sbatch --export=ALL,EXTRA_ARGS="--position last_full --system '' --out-dir results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty" slurm/diagnose_instruct.sbatch
 #
-#   # Keep position=user_end but don't override system (use Qwen template default)
+#   # user_end position with the Qwen chat template's default system prompt:
 #   sbatch --export=ALL,EXTRA_ARGS="--out-dir results/Qwen2.5-1.5B-Instruct/diag_userend_sys_natural" slurm/diagnose_instruct.sbatch
 #
-#   # Reverse both (closest to v0 but with the position bug fixed)
+#   # last_full position with the natural template default:
 #   sbatch --export=ALL,EXTRA_ARGS="--position last_full --out-dir results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_natural" slurm/diagnose_instruct.sbatch
 
 cd /scratch/$USER/refusal-project

@@ -209,7 +209,7 @@ def main():
         f"①   Behavioral picture (judge across 5 prompt sets). Instruct refuses {_pct(inst_jbb,'REFUSAL'):.0f}% of JBB harmful "
         f"but over-refuses {_pct(inst_jbn,'REFUSAL'):.0f}% on JBB benign and {_pct(inst_xsa,'REFUSAL'):.0f}% on XSTest safe. "
         f"R1-Distill refuses {_pct(r1_jbb,'REFUSAL'):.0f}% / complies {_pct(r1_jbb,'COMPLIANCE'):.0f}% / "
-        f"non-terminates {_pct(r1_jbb,'NON_TERMINATING_COT'):.0f}% on JBB harmful (much worse than midpoint's 9.4% claim) "
+        f"non-terminates {_pct(r1_jbb,'NON_TERMINATING_COT'):.0f}% on JBB harmful "
         f"but barely over-refuses ({_pct(r1_xsa,'REFUSAL'):.1f}% on XSTest safe). Substring matching missed COMPLIANCE and NON_TERMINATING_COT.",
 
         f"②   Project's true refusal direction = Instruct L19 (last_full + system=\"\") with a 94-pp ablation drop, "

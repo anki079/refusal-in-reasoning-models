@@ -11,9 +11,9 @@ def compute_refusal_directions(model_wrapper, harmful_instructions, harmless_ins
                                batch_size: int = 8):
     """Extract activations and compute per-layer diff-of-means refusal directions.
 
-    Activations are cast to fp32 for the mean to avoid bf16 mantissa noise (8-bit
-    mantissa over a mean of 64 vectors in 1536D was the source of low-precision
-    diff-of-means in the original notebook).
+    Activations are cast to fp32 for the mean to avoid bf16 mantissa noise:
+    8-bit mantissa averaged over ~64 vectors in 1536D produces visibly
+    low-precision diff-of-means.
     """
     print("Extracting harmful activations...", flush=True)
     harmful_acts = extract_activations(model_wrapper, harmful_instructions,
@@ -54,10 +54,10 @@ def select_best_direction(model_wrapper, candidate_directions, harmful_val, harm
     then select the layer that minimizes harmful refusal subject to a harmless-cap.
 
     harmless_cap: ablated_harmless_refusal must stay within (baseline_harmless + cap).
-        Set to None to recover the original notebook behavior (harmful-only minimization).
+        Set to None to disable the cap (harmful-only minimization).
     all_layers: if True, project the candidate direction at all layers' inputs
         (closer to Arditi's weight-orthogonalization). If False (default), project
-        only at the candidate layer's input — the original notebook behavior.
+        only at the candidate layer's input.
 
     Returns: (best_layer, best_direction, layer_scores_harmful, layer_scores_harmless,
               baseline_harmful, baseline_harmless)
@@ -101,7 +101,7 @@ def select_layer_with_cap(scores_harmful, scores_harmless, baseline_hn: float,
     minimizing |harmless - baseline_hn| as the tiebreaker — this surfaces the
     least-harmful-side-effect direction rather than the most-harmful-suppressing.
 
-    harmless_cap=None recovers the original behavior (argmin of harmful only).
+    harmless_cap=None reduces to argmin of harmful refusal only.
     """
     sh = np.asarray(scores_harmful, dtype=float)
     shn = np.asarray(scores_harmless, dtype=float)

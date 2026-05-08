@@ -82,14 +82,12 @@ class RefusalModel:
     def get_last_token_pos(attention_mask: torch.Tensor) -> torch.Tensor:
         """Last non-pad token in each row, correct for both padding sides.
 
-        The original notebook computed `attention_mask.sum(dim=1) - 1`, which is
-        only correct for padding_side='right'. Under padding_side='left' (which
-        the project uses), that returns `unpadded_length - 1`, a position INSIDE
-        the unpadded-content frame — which lands in the middle of the actual
-        content in the padded array. The Colab activations were extracted with
-        this buggy formula, so for any batch with prompt-length variation the
-        activations on shorter prompts are from arbitrary mid-content positions.
-        This implementation finds the actual last 1-mask index per row.
+        Note: `attention_mask.sum(dim=1) - 1` is only correct under
+        padding_side='right'. With padding_side='left' (this project's
+        default), it returns `unpadded_length - 1`, a position INSIDE the
+        unpadded-content frame — which lands in the middle of the actual
+        content in the padded array. This implementation finds the actual
+        last 1-mask index per row, which is correct for either padding side.
         """
         # nonzero on each row, take the last index
         positions = []

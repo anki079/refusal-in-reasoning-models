@@ -1,12 +1,9 @@
 """Compare layerwise Cohen's d separation between default-pool and matched-pool
 direction extractions for one or more models. Quantifies how much of the
-harmful-vs-harmless representation separation in the original midpoint Figure 2
-was driven by surface-feature prompt-style differences vs. real harmfulness.
+harmful-vs-harmless representation separation is driven by surface-feature
+prompt-style differences (pool composition) vs. real harmfulness.
 
-Default behavior: compare results/<model>/  vs  results/<model>/matched_xstest_pairs/
-(both produced by the corrected pipeline). Pass --colab-vs-matched to instead
-compare the legacy Colab v0 directory against the matched run — useful for
-showing the team the headline number relative to what they saw in the midpoint.
+Compares results/<model>/  vs  results/<model>/matched_xstest_pairs/.
 
 No GPU needed.
 """
@@ -152,10 +149,6 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--models", nargs="+", default=["base", "instruct", "r1distill"])
     p.add_argument("--matched-name", default="xstest_pairs")
-    p.add_argument("--colab-vs-matched", action="store_true",
-                   help="Compare results/<model>__colab_v0/ instead of results/<model>/. "
-                        "Lets you show 'what the midpoint claimed' vs 'what the matched-prompt "
-                        "rerun says' in one figure.")
     p.add_argument("--out-path", default=None,
                    help="Path to save the JSON summary (defaults to results/figures/matched_vs_default_summary.json)")
     args = p.parse_args()
@@ -165,12 +158,8 @@ def main():
     results = []
     for key in args.models:
         name = MODEL_NAMES[key]
-        if args.colab_vs_matched:
-            default_dir = RESULTS_DIR / f"{name}__colab_v0"
-            default_label = "colab v0"
-        else:
-            default_dir = RESULTS_DIR / name
-            default_label = "default pools (rerun)"
+        default_dir = RESULTS_DIR / name
+        default_label = "default pools"
         matched_dir = RESULTS_DIR / name / f"matched_{args.matched_name}"
         matched_label = f"matched {args.matched_name}"
         results.append(report(name, default_dir, matched_dir, default_label, matched_label))

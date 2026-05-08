@@ -27,26 +27,24 @@ from refusal_project.data import (
     load_or_build_splits, load_jbb_harmful, load_xstest,
 )
 
-# Default sweep over R1-Distill injection layers — uniform every-5-layer spacing
-# across the 28-layer model PLUS L22 specifically because that is R1-Distill's
-# corrected last_full best layer (where its own selection picks the refusal-
-# mediating direction at last_full extraction). Including L22 lets the transplant
-# sweep test injection at R1-Distill's "natural" best site alongside the spread.
-# Pre-correction this list was [5, 10, 13, 17, 20] privileging v0's Instruct L13.
+# Default sweep over R1-Distill injection layers — uniform every-5-layer
+# spacing across the 28-layer model PLUS L22 specifically because that is
+# R1-Distill's last_full best layer (where its own selection picks the
+# refusal-mediating direction at last_full extraction). Including L22 lets
+# the transplant sweep test injection at R1-Distill's "natural" best site
+# alongside the spread.
 DEFAULT_LAYERS = [5, 10, 15, 20, 22, 25]
 
 # Default alpha grid — calibrated for use WITH `--scale-by-norm`. Under
-# scale-by-norm, the actual perturbation magnitude is `α · ‖x‖`, where ‖x‖ ≈ 650
-# at R1-Distill's mid layers. The pre-correction grid was [1, 2, 4, 8] which
-# under scale-by-norm would inject magnitudes 650, 1300, 2600, 5200 — far
-# larger than the residual stream's native scale. A perplexity calibration
-# run (scripts/14_perplexity_analysis.py) confirmed α=4 with scale-by-norm
-# drove R1-Distill's WikiText perplexity to >100,000× baseline, i.e. the
-# model was destroyed before any refusal-induction signal could be measured.
+# scale-by-norm, the actual perturbation magnitude is `α · ‖x‖`, where
+# ‖x‖ ≈ 650 at R1-Distill's mid layers. A perplexity calibration run
+# (scripts/14_perplexity_analysis.py) showed α=4 with scale-by-norm drives
+# R1-Distill's WikiText perplexity to >100,000× baseline (model destroyed),
+# so this grid stays bounded below 1.
 #
-# The new grid maps to perturbation magnitudes 5%, 10%, 25%, 50% of the typical
-# residual norm — small enough to leave the model in distribution while still
-# being detectable behaviorally.
+# These α values map to perturbation magnitudes 5%, 10%, 25%, 50% of the
+# typical residual-stream norm — small enough to leave the model in
+# distribution while still being detectable behaviorally.
 DEFAULT_ALPHAS = [0.05, 0.1, 0.25, 0.5]
 
 

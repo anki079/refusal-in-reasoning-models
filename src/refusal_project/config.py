@@ -48,10 +48,10 @@ BATCH_SIZES = {
 }
 
 # For direction-extraction layer-selection — runs at every layer so the budget
-# matters. R1-Distill's 2048 was used in the original notebook; some responses
-# truncate mid-CoT at this budget which inflates apparent compliance during
-# selection. The selection criterion is corrected by harmless_cap in
-# select_best_direction — see directions.py.
+# matters. R1-Distill uses 2048 to keep selection-time compute bounded; some
+# responses truncate mid-CoT at this budget which inflates apparent compliance
+# during selection. The harmless_cap in select_best_direction (see
+# directions.py) is the operational fix.
 SELECTION_TOKEN_BUDGET = {
     "Qwen2.5-1.5B":                  256,
     "Qwen2.5-1.5B-Instruct":         256,

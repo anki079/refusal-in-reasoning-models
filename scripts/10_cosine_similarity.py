@@ -1,10 +1,5 @@
 """Cross-model cosine similarity of harmful-vs-harmless diff-of-means directions.
 
-Re-does the midpoint's anti-alignment analysis (Instruct's L13 mildly anti-aligned
-with R1-Distill's per-layer directions, ~-0.20) on corrected activations. The
-midpoint number was extracted from buggy Colab activations; this script reads
-from the corrected pipeline outputs.
-
 For each pair of models, computes:
   - Layer-aligned cosine: cos(d_A^L, d_B^L) at each L
   - Cross-layer cosine: full N_layers x N_layers matrix
@@ -74,9 +69,9 @@ def report_pair(name_a, dirs_a, name_b, dirs_b, instruct_best_layer=None):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--source", default="matched", choices=["matched", "default", "colab_v0"],
+    p.add_argument("--source", default="matched", choices=["matched", "default"],
                    help="Default source for all models. matched=results/<model>/matched_xstest_pairs/, "
-                        "default=results/<model>/, colab_v0=results/<model>__colab_v0/. "
+                        "default=results/<model>/. "
                         "Overridden per-model by --instruct-dir / --r1distill-dir / --base-dir.")
     p.add_argument("--matched-name", default="xstest_pairs")
     p.add_argument("--instruct-best-layer", type=int, default=None,
@@ -109,8 +104,6 @@ def main():
             return RESULTS_DIR / name / f"matched_{args.matched_name}"
         if args.source == "default":
             return RESULTS_DIR / name
-        if args.source == "colab_v0":
-            return RESULTS_DIR / f"{name}__colab_v0"
 
     pairs = [("instruct", "r1distill"), ("instruct", "base"), ("r1distill", "base")]
 

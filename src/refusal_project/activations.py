@@ -7,10 +7,10 @@ def extract_activations(model_wrapper, instructions: list, batch_size: int = 8,
     """Extract residual-stream activations across all layers.
 
     position:
-        "user_end" — last user-instruction content token (Arditi-style; cross-model
-            comparable when chat templates structurally differ).
-        "last_full" — last token of the chat-templated prompt (the original notebook's
-            behavior; differs in semantic position between Qwen and R1-Distill).
+        "user_end" — last user-instruction content token (cross-model comparable
+            when chat templates structurally differ).
+        "last_full" — last token of the chat-templated prompt (Arditi-style;
+            differs in semantic position between Qwen and R1-Distill).
     system: passed to RefusalModel.format_prompt. Use a fixed value across models
         for cross-model comparability.
 

@@ -23,8 +23,8 @@ def run_full_pipeline(model_path: str, splits: dict, out_dir=None,
         models, or None to use each model's natural template default (note that
         Qwen-Base and Qwen-Instruct auto-inject DIFFERENT defaults).
     harmless_cap: cap on how much harmless refusal is allowed to drop under
-        ablation when selecting the best layer. None recovers the original
-        notebook's harmful-only minimization.
+        ablation when selecting the best layer. None disables the cap and
+        reduces to harmful-only minimization.
     ablation_all_layers: if True, project the candidate direction at every
         layer's input during selection AND test eval (closer to Arditi's weight-
         orthogonalization). If False, project only at the chosen layer's input.

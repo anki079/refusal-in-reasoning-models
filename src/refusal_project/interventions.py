@@ -9,7 +9,7 @@ def ablation_hook_pair(model_wrapper, layer_idx: int, direction: torch.Tensor):
     layer (resid_post[L] = resid_pre[L+1]). When the same numerical layer index
     is used for both extraction and ablation, the intervention happens one
     transformer block earlier than the extraction site. This matches the
-    original notebook's convention and is internally consistent.
+    Arditi-style convention and is internally consistent.
 
     Returns (module, hook_fn) suitable for the fwd_hooks= kwarg in
     generate_responses_incremental and measure_refusal_score.

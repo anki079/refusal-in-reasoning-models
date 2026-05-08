@@ -1,7 +1,7 @@
 """Print best-layer diagnostics for one or more models from saved per-layer
-scores. Used after scripts/01_extract_directions.py to confirm whether the
-corrected pipeline picks the same best layer as the Colab v0 pipeline did,
-and to see which layers are competitive (within the harmless cap).
+scores. Used after scripts/01_extract_directions.py to inspect which layers
+are competitive (within the harmless cap) and confirm the layer-selection
+output.
 
 No GPU needed. Reads results.json + metadata.json + layer_scores*.pt only.
 """
@@ -15,8 +15,8 @@ from refusal_project.config import RESULTS_DIR, MODEL_NAMES
 
 
 def load_layer_scores(model_dir: Path):
-    """Returns (sh, shn) where sh is harmful per-layer ablated refusal and shn is
-    the harmless equivalent. shn is None for legacy v0 dirs (didn't save it)."""
+    """Returns (sh, shn) where sh is harmful per-layer ablated refusal and
+    shn is the harmless equivalent. Either may be None if not saved."""
     sh_path  = model_dir / "layer_scores.pt"
     shn_path = model_dir / "layer_scores_harmless.pt"
     sh  = torch.load(sh_path).tolist() if sh_path.exists() else None
@@ -69,7 +69,6 @@ def report(model_dir: Path, label: str):
                   "selection_ablated_harmful_at_best", "selection_ablated_harmless_at_best",
                   "test_baseline_harmful_refusal", "test_baseline_harmless_refusal",
                   "test_ablated_harmful_refusal",  "test_ablated_harmless_refusal",
-                  # legacy v0 field names
                   "baseline_harmful_refusal",  "baseline_harmless_refusal",
                   "ablated_harmful_refusal",   "ablated_harmless_refusal"):
             if k in res:
@@ -108,8 +107,6 @@ def report(model_dir: Path, label: str):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default="all", choices=["all"] + list(MODEL_NAMES))
-    p.add_argument("--compare-colab-v0", action="store_true",
-                   help="Also report results/<model>__colab_v0/ for side-by-side")
     args = p.parse_args()
 
     keys = list(MODEL_NAMES) if args.model == "all" else [args.model]
@@ -117,27 +114,14 @@ def main():
 
     for key in keys:
         name = MODEL_NAMES[key]
-        corrected_dir = RESULTS_DIR / name
-        v0_dir = RESULTS_DIR / f"{name}__colab_v0"
-
-        cor_res = report(corrected_dir, f"{name} (corrected)")
-        v0_res = None
-        if args.compare_colab_v0:
-            v0_res = report(v0_dir, f"{name} (Colab v0)")
-
-        summary[name] = {
-            "corrected_best_layer": (cor_res or {}).get("best_layer"),
-            "v0_best_layer": (v0_res or {}).get("best_layer") if v0_res else None,
-        }
+        cor_res = report(RESULTS_DIR / name, name)
+        summary[name] = {"best_layer": (cor_res or {}).get("best_layer")}
 
     print("\n" + "="*60)
-    print("Summary — best layer per model (use these for transplant source):")
-    print(f"  {'model':<35} {'corrected':>10} {'v0':>10}")
+    print("Summary — best layer per model:")
+    print(f"  {'model':<40} {'best layer':>12}")
     for name, s in summary.items():
-        print(f"  {name:<35} {fmt(s['corrected_best_layer']):>10} {fmt(s['v0_best_layer']):>10}")
-    print()
-    print("If 'corrected' differs from 'v0' for the model you're transplanting FROM,")
-    print("update --source-tag in slurm/transplant_sweep.sbatch accordingly.")
+        print(f"  {name:<40} {fmt(s['best_layer']):>12}")
 
 
 if __name__ == "__main__":
