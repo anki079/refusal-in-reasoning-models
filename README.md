@@ -1,4 +1,4 @@
-# refusal-project
+# Reasoning Distillation and the Refusal Mechanism: Layer, Time, and Transferability
 
 Mechanistic study of the refusal mechanism across three Qwen2.5-1.5B variants
 that share architecture but differ in training: a base model, a
