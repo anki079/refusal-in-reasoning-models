@@ -1,6 +1,6 @@
 # Reasoning Distillation and the Refusal Mechanism: Layer, Time, and Transferability
 
-**Authors:** Ali Alshehhi, Ankita Tripathi, Athul Radhakrishnan
+**Authors:** Ankita Tripathi, Ali Alshehhi, Athul Radhakrishnan
 
 Mechanistic study of the refusal mechanism across three Qwen2.5-1.5B
 variants that share architecture but differ in training: a base model, a
