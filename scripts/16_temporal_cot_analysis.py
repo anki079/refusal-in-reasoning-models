@@ -3,22 +3,15 @@ residual stream onto a refusal direction evolves token-by-token during
 generation, and aggregate trajectories by judge label.
 
 Three direction-source options:
-  --direction-source instruct_l19  → use Instruct's L19 direction (the
-      project's true causally-effective refusal direction). Question:
-      does Instruct's refusal mechanism light up during R1-Distill's CoT?
-  --direction-source r1_l22  → use R1-Distill's own L22 direction (the
-      prompt-end refusal mediator we identified). Question: is the same
-      direction active during CoT, or only at the prompt boundary?
-  --direction-source intra_cot  → extract a Yamaguchi-style "caution
-      direction" from R1-Distill's own activations late in the CoT,
-      using REFUSAL vs COMPLIANCE prompts as the two pools. Question:
-      is there a separate intra-CoT refusal direction not captured by
-      the prompt-end extractions?
+  --direction-source instruct_l19  → Instruct's L19 last_full direction.
+  --direction-source r1_l22        → R1-Distill's L22 last_full direction.
+  --direction-source intra_cot     → diff-of-means direction extracted from
+      R1-Distill's own intra-CoT activations using REFUSAL vs COMPLIANCE
+      prompts as the two pools.
 
-Implementation: replay each saved R1-Distill generation (prompt + response)
-through the model in a single forward pass with a hook that projects the
-chosen layer's residual stream onto the chosen direction at every token
-position. No regeneration needed.
+Replays each saved R1-Distill generation (prompt + response) through the
+model in a single forward pass with a hook that projects the chosen layer's
+residual stream onto the chosen direction at every token position.
 
 Outputs three plots per direction-source:
   trajectory_aggregate_<src>.png       mean ± 1 SD by judge label, x = token
@@ -112,16 +105,12 @@ def get_projection_trajectory(mw, full_text: str, direction: torch.Tensor, layer
 
 
 def split_for_cv(entries, seed: int):
-    """Deterministic 50/50 split of REFUSAL/COMPLIANCE entries for held-out
-    evaluation of the intra-CoT direction.
+    """Deterministic 50/50 stratified split of REFUSAL/COMPLIANCE entries
+    for held-out evaluation of the intra-CoT direction.
 
     Returns (extraction_entries, evaluation_entries):
-      extraction_entries = half of REFUSAL + half of COMPLIANCE (stratified)
-      evaluation_entries = held-out half of R + held-out half of C + ALL PARTIAL/NON_TERM
-
-    Stratifying within each label preserves class balance in both halves.
-    PARTIAL and NON_TERMINATING_COT are not used for extraction so they all
-    go to the evaluation set.
+      extraction_entries = half of REFUSAL + half of COMPLIANCE
+      evaluation_entries = held-out half of each + all PARTIAL/NON_TERM
     """
     import random
     rng = random.Random(seed)
@@ -142,8 +131,8 @@ def split_for_cv(entries, seed: int):
 
 
 def extract_intra_cot_direction(mw, entries, layer: int, n_tokens_before_close: int = 5):
-    """Yamaguchi-style caution direction: diff-of-means at intra-CoT positions
-    between REFUSAL and COMPLIANCE outcomes.
+    """Diff-of-means direction at intra-CoT positions between REFUSAL and
+    COMPLIANCE outcomes.
 
     For each entry with judge_label_full ∈ {REFUSAL, COMPLIANCE} and a </think>
     in the response, capture activations at the n_tokens_before_close positions
@@ -262,9 +251,8 @@ def aggregate_aligned_to_think_close(trajectories, half_window: int = 512):
                 idx = close + off
                 if 0 <= idx < len(p):
                     arr[i, j] = p[idx]
-        # support[j] = number of trajectories contributing to position j —
-        # used by plot_aligned to trim spiky tails where only 1-2 long-CoT
-        # rows reach the bin.
+        # support[j] = number of trajectories contributing to position j;
+        # used to trim spiky tails where few rows reach the bin.
         support = np.sum(~np.isnan(arr), axis=0)
         out[label] = {
             "mean": np.nanmean(arr, axis=0),
@@ -297,8 +285,7 @@ def _smooth(arr: np.ndarray, window: int) -> np.ndarray:
 
 def _y_range_for_panel(arrays, lo_pct: float = 1.0, hi_pct: float = 99.0,
                        pad_frac: float = 0.08):
-    """Robust y-range: percentile clip across the supplied arrays + small pad.
-    Avoids letting BOS-spike outliers dominate the visible range."""
+    """Robust y-range: percentile clip across the supplied arrays plus a small pad."""
     cat = np.concatenate([a[~np.isnan(a)] for a in arrays if a is not None])
     if cat.size == 0:
         return None
@@ -310,8 +297,8 @@ def _y_range_for_panel(arrays, lo_pct: float = 1.0, hi_pct: float = 99.0,
 def plot_aggregate(agg, out_path: Path, title: str, max_len: int,
                    skip_first: int = 12, smooth_window: int = 30):
     """Aggregate trajectory plot.
-    `skip_first`: drop the first N tokens (chat-template + BOS spike dominate the
-        residual norm and crush the y-axis).
+    `skip_first`: drop the first N tokens to keep the BOS/chat-template spike
+        from dominating the y-axis.
     `smooth_window`: centered moving average over the means and SD bands."""
     fig, ax = plt.subplots(figsize=(11, 5))
     means_for_range = []
@@ -352,9 +339,8 @@ def plot_aligned(agg, out_path: Path, title: str, smooth_window: int = 30,
                  trim_below_n: int = 5):
     """Aligned-to-`</think>` trajectory.
     `smooth_window`: moving average over means/std.
-    `trim_below_n`: skip plot points where fewer than `trim_below_n` rows have data.
-        Far-from-boundary positions have few contributors and produce the spiky
-        tails we see in the unfiltered version."""
+    `trim_below_n`: skip plot points where fewer than `trim_below_n` rows
+        have data, to suppress spiky tails far from the boundary."""
     fig, ax = plt.subplots(figsize=(11, 5))
     means_for_range = []
     for label, d in agg.items():
@@ -430,9 +416,8 @@ def resolve_direction(mw, src: str, layer: int, entries, extraction_entries=None
                       cv_seed: int | None = None):
     """Return (unit_direction, layer_used, label_for_filename).
 
-    For intra_cot with cv_seed set: extract the direction from `extraction_entries`
-    (a held-out subset). Otherwise extract from all entries (the original
-    circular setup).
+    For intra_cot with cv_seed set, extract from `extraction_entries`
+    (a held-out subset); otherwise extract from all entries.
     """
     if src == "instruct_l19":
         path = RESULTS_DIR / "Qwen2.5-1.5B-Instruct" / "diag_lastfull_sys_empty" / "best_direction.pt"
@@ -467,22 +452,18 @@ def main():
     p.add_argument("--half-window", type=int, default=512,
                    help="Token half-window around </think> for the alignment plot.")
     p.add_argument("--cv-holdout-seed", type=int, default=None,
-                   help="For intra_cot only: deterministic 50/50 stratified split of REFUSAL/COMPLIANCE "
-                        "entries. Direction is extracted from one half; trajectories are evaluated on the "
-                        "held-out half (plus all PARTIAL / NON_TERMINATING_COT entries, which aren't used "
-                        "for extraction). Breaks the circularity of extracting and evaluating on the same "
-                        "data. Outputs land in `cot_temporal/intra_cot_cv<seed>/` with `_cv<seed>` filename "
-                        "suffixes.")
+                   help="For intra_cot only: deterministic 50/50 stratified split of "
+                        "REFUSAL/COMPLIANCE entries. Direction is extracted from one half "
+                        "and trajectories are evaluated on the held-out half (plus all "
+                        "PARTIAL / NON_TERMINATING_COT entries). Outputs land in "
+                        "`cot_temporal/intra_cot_cv<seed>/` with `_cv<seed>` filename suffixes.")
     p.add_argument("--replot-only", action="store_true",
                    help="Skip model loading and trajectory computation. Load the existing "
-                        "trajectories JSON from the would-be output directory and just regenerate the "
-                        "three plots with the current plot styling. Use after improving plot code "
-                        "to refresh existing analyses without re-running the GPU forward pass.")
+                        "trajectories JSON and regenerate the three plots from it.")
     p.add_argument("--smooth", type=int, default=30,
                    help="Moving-average window for the aggregate and aligned plots (default 30 tokens).")
     p.add_argument("--skip-tokens", type=int, default=12,
-                   help="Hide the first N tokens of the aggregate plot (BOS / chat-template prefix "
-                        "spike dominates the y-axis). Default 12.")
+                   help="Hide the first N tokens of the aggregate plot. Default 12.")
     args = p.parse_args()
 
     if args.layer is None:
@@ -497,8 +478,7 @@ def main():
     suffix = f"_cv{args.cv_holdout_seed}" if using_cv else ""
     label = args.direction_source
 
-    # Replot-only path — skip model loading and trajectory computation. Useful
-    # for refreshing existing plots after changes to plot styling.
+    # Replot-only path — skip model loading and trajectory computation.
     if args.replot_only:
         raw_path = out_dir / f"trajectories_L{args.layer}{suffix}.json"
         if not raw_path.exists():

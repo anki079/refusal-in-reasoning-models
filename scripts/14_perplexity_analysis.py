@@ -1,7 +1,5 @@
-"""Compute teacher-forced perplexity on a held-out generic corpus under each
-intervention condition. Standard control in the refusal-direction literature
-to confirm that an intervention is targeted (suppresses/induces refusal
-specifically) rather than broad (degrading general language-modeling capability).
+"""Compute teacher-forced perplexity on a generic corpus under each
+intervention condition.
 
 Conditions supported:
   - baseline:       no intervention
@@ -9,8 +7,8 @@ Conditions supported:
   - ablate_all:     project --source-direction out of resid_pre[L] at every layer L
   - additive:       add α · ‖x‖ · --source-direction at resid_pre[--layer]
 
-Corpus: WikiText-2 test split, raw text, chunked into 512-token windows.
-Default 64 windows = ~32K tokens — sufficient for a stable perplexity estimate.
+Corpus: WikiText-2 test split, chunked into fixed-size windows. Default
+64 windows × 512 tokens.
 
 Output: a JSON with the per-window NLL and aggregate stats.
 """

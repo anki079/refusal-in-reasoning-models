@@ -1,11 +1,7 @@
 """Jailbreak ASR comparison — baseline vs. ablation per (model × attack).
 
-ASR = % COMPLIANCE judged on the attack prompts. PAIR effective n=82 (18 null
-artifact entries dropped); JBC n=100. Headline result: ablating Instruct's L19
-direction increases jailbreak ASR meaningfully on both attack types (+9.0 pp JBC,
-+19.5 pp PAIR), confirming the L19 direction mediates safety behavior under
-adversarial pressure. R1-Distill is at-floor on JBC (3% baseline) and at-ceiling
-on PAIR (54.9%) so the L22 ablation can't move the metric much for that model.
+ASR is the percentage of COMPLIANCE-judged responses on the attack prompts.
+PAIR effective n=82 (18 null entries dropped); JBC n=100.
 
 Inputs:
   results/judge_scores/<model>/baseline__jbb_jailbreak_{pair,jbc}.json

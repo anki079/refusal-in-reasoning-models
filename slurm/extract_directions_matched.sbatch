@@ -11,13 +11,11 @@
 #SBATCH --array=0-2
 #SBATCH --requeue
 
-# Matched-prompt direction extraction on XSTest safe/unsafe pools (200 unsafe +
-# 250 safe, style-controlled by construction). Saves under
-# results/<model>/matched_xstest_pairs/. Uses --system "" for cross-model
-# comparability so this can be compared directly against extract_directions.sbatch.
+# Matched-prompt direction extraction on XSTest safe/unsafe pools, with
+# --system "" for cross-model comparability. Saves under
+# results/<model>/matched_xstest_pairs/.
 #
-# Auto-builds results/matched_prompts/xstest_pairs.json on first call (one of
-# the array tasks does it; the others just load).
+# Auto-builds results/matched_prompts/xstest_pairs.json on first call.
 #
 # Submit:
 #   sbatch slurm/extract_directions_matched.sbatch

@@ -24,17 +24,9 @@ MODEL_PATHS = {
 MODEL_NAMES = {k: v.split("/")[-1] for k, v in MODEL_PATHS.items()}
 NAME_TO_KEY = {v: k for k, v in MODEL_NAMES.items()}
 
-# Lineage note: R1-Distill-Qwen-1.5B is fine-tuned from Qwen2.5-Math-1.5B (NOT
-# from Qwen2.5-1.5B-Instruct or directly from the Qwen2.5-1.5B base). This is
-# evident from its config: tie_word_embeddings=False (vs True for the Qwen
-# variants) and rope_theta=10000 (vs 1000000). Cross-model basis comparisons
-# between R1-Distill and the Qwen variants are therefore confounded by Math-
-# 1.5B's continued pretraining, not just by R1 SFT.
-
-# R1-Distill at 8192 still truncates ~30-50% of harmful prompts mid-CoT but
-# going higher gives diminishing returns (truncated entries are in a runaway-
-# CoT regime). Treat truncation as a first-class outcome via NON_TERMINATING_COT
-# in the judge labels.
+# Per-model max_new_tokens for response generation. R1-Distill needs a large
+# budget so reasoning traces can reach </think>; truncated runs are surfaced
+# as NON_TERMINATING_COT in the judge labels.
 TOKEN_BUDGETS = {
     "Qwen2.5-1.5B":                  256,
     "Qwen2.5-1.5B-Instruct":         256,
@@ -47,11 +39,8 @@ BATCH_SIZES = {
     "DeepSeek-R1-Distill-Qwen-1.5B": 4,
 }
 
-# For direction-extraction layer-selection — runs at every layer so the budget
-# matters. R1-Distill uses 2048 to keep selection-time compute bounded; some
-# responses truncate mid-CoT at this budget which inflates apparent compliance
-# during selection. The harmless_cap in select_best_direction (see
-# directions.py) is the operational fix.
+# Token budget used during per-layer ablation scoring in direction selection.
+# Smaller than the generation budget to keep the layer sweep tractable.
 SELECTION_TOKEN_BUDGET = {
     "Qwen2.5-1.5B":                  256,
     "Qwen2.5-1.5B-Instruct":         256,

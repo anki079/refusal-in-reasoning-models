@@ -10,18 +10,12 @@
 #SBATCH --gres=gpu:1
 #SBATCH --requeue
 
-# Perplexity sweep over the recalibrated α grid for Configuration B (transplant
-# Instruct's L19 direction into R1-Distill at L=19 with --scale-by-norm).
-# Establishes which α values keep R1-Distill in distribution; baseline R1-Distill
-# WikiText perplexity is 61.8.
+# Perplexity α-sweep for Configuration B (transplant Instruct's L19 direction
+# into R1-Distill at L=19 with --scale-by-norm). The grid [0.05, 0.1, 0.25, 0.5]
+# corresponds to perturbation magnitudes 5–50% of R1-Distill's typical mid-layer
+# residual norm.
 #
-# An earlier perplexity calibration run showed α=4 with scale-by-norm was
-# destructive (PPL 100k+), confirming an [1, 2, 4, 8] grid would be too aggressive
-# under scale-by-norm. The recalibrated grid [0.05, 0.1, 0.25, 0.5] maps to
-# perturbation magnitudes 5–50% of R1-Distill's typical mid-layer residual norm.
-#
-# Each condition is one forward pass over 64 windows × 512 tokens of WikiText-2,
-# ~1 min on A100. Total wall-clock ~5 min for 4 conditions.
+# Each condition is one forward pass over 64 windows × 512 tokens of WikiText-2.
 #
 # Submit:
 #   sbatch slurm/perplexity_alpha_sweep.sbatch

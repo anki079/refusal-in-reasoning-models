@@ -10,10 +10,10 @@
 #SBATCH --gres=gpu:1
 #SBATCH --requeue
 
-# Default invocation (uses canonical generation/judge paths):
+# Default invocation:
 #   sbatch --export=ALL,MODEL=r1distill,PROMPT_SET=jbb_harmful slurm/judge.sbatch
 #
-# Custom-paths invocation (e.g. judge a transplant pilot output):
+# Custom-paths invocation:
 #   sbatch \
 #     --export=ALL,MODEL=r1distill,PROMPT_SET=jbb_harmful,\
 #     IN_PATH=results/transplant/last_full_diagnostic/jbb_harmful/L19_a0.25_pos_scaled.json,\
@@ -21,9 +21,8 @@
 #     slurm/judge.sbatch
 #
 # IN_PATH / OUT_PATH override the script's default paths. PROMPT_SET is still
-# required because score_generations_with_judge dispatches on whether the model
-# is a reasoning model (this is determined by --model) and the prompt-set name
-# is used for output messages.
+# required: it selects the prompt set the run targets and is used in output
+# messages.
 
 cd /scratch/$USER/refusal-project
 source .venv/bin/activate

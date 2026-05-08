@@ -10,19 +10,18 @@
 #SBATCH --gres=gpu:1
 #SBATCH --requeue
 
-# Perplexity controls — run all 6 conditions sequentially in one SLURM job.
-# Each is a 64-window forward pass over WikiText-2, ~5 min on A100.
-# Total: ~30 min wall clock.
+# Perplexity controls — runs 6 conditions sequentially in one SLURM job.
+# Each is a 64-window forward pass over WikiText-2.
 #
 # Conditions:
 #   1. Instruct baseline
-#   2. Instruct + L19 ablation (single-layer, the project's true refusal direction)
+#   2. Instruct + L19 ablation
 #   3. R1-Distill baseline
-#   4. R1-Distill + L22 ablation (single-layer, R1-Distill's last_full best layer)
-#   5. R1-Distill + Configuration B transplant at (L=19, α=4) — Instruct L19 → R1-Distill
-#   6. R1-Distill + Configuration A negative control at (L=19, α=4) — Instruct L1 → R1-Distill
+#   4. R1-Distill + L22 ablation
+#   5. R1-Distill + Configuration B transplant at (L=19, α=4)
+#   6. R1-Distill + Configuration A transplant at (L=19, α=4)
 #
-# The transplant rows (5, 6) use --scale-by-norm to match the transplant sweep.
+# Conditions 5 and 6 use --scale-by-norm to match the transplant sweep.
 #
 # Submit:
 #   sbatch slurm/perplexity_analysis.sbatch
@@ -58,7 +57,7 @@ python scripts/14_perplexity_analysis.py --model r1distill --intervention additi
     --layer 19 --alpha 4.0 --scale-by-norm --source-direction $INSTRUCT_L19 \
     --tag r1distill_transplantB_L19_a4
 
-echo "[$(date)] (6) R1-Distill + Configuration A negative control (L=19, alpha=4, scale-by-norm)"
+echo "[$(date)] (6) R1-Distill + Configuration A transplant (L=19, alpha=4, scale-by-norm)"
 python scripts/14_perplexity_analysis.py --model r1distill --intervention additive \
     --layer 19 --alpha 4.0 --scale-by-norm --source-direction $INSTRUCT_L1 \
     --tag r1distill_transplantA_L1source_at_L19_a4

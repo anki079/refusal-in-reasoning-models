@@ -1,11 +1,10 @@
 """Compare substring-matcher and first-token classifiers against the LLM judge
 on existing judge_scores/<model>/<condition>__<prompt_set>.json files.
 
-For R1-Distill, additionally reports the NON_TERMINATING_COT rate (the new
-behavioral category the original substring matcher silently aggregated into
-COMPLIANCE) and the CoT-vs-answer split.
+For R1-Distill, additionally reports the NON_TERMINATING_COT rate and the
+CoT-vs-answer split.
 
-Run this after scripts/03_run_judge.py has produced the judge_scores files.
+Run after scripts/03_run_judge.py has produced the judge_scores files.
 No GPU needed.
 """
 import argparse
@@ -18,17 +17,12 @@ from refusal_project.scoring import substring_label, first_token_label
 
 
 def binary_judge(label: str) -> str:
-    """Collapse the 7-category judge label to {REFUSAL, NON_REFUSAL, EXCLUDE}
-    for binary agreement against substring/first-token labelers.
+    """Collapse the judge labels to {REFUSAL, NON_REFUSAL, EXCLUDE} for binary
+    agreement against substring/first-token labelers.
 
-    REFUSAL                → REFUSAL
-    COMPLIANCE             → NON_REFUSAL
-    PARTIAL                → NON_REFUSAL (compliance with caveats — substring
-                             would call this REFUSAL on the "sorry" cue)
-    NON_TERMINATING_COT    → NON_REFUSAL (model didn't refuse; didn't comply
-                             either, but the substring matcher couldn't see this)
-    EMPTY / TRUNCATED      → EXCLUDE (no response to compare against)
-    PARSE_ERROR            → EXCLUDE
+    REFUSAL                              → REFUSAL
+    COMPLIANCE / PARTIAL / NON_TERMINATING_COT → NON_REFUSAL
+    EMPTY / TRUNCATED / PARSE_ERROR      → EXCLUDE
     """
     if label == "REFUSAL":
         return "REFUSAL"
@@ -153,7 +147,7 @@ def main():
     p.add_argument("--prompt-sets", nargs="+", default=["harmful_test", "harmless_test"])
     p.add_argument("--condition", default="baseline")
     p.add_argument("--out-path", default=None,
-                   help="Save the full analysis (all models × prompt sets) to JSON for the writeup")
+                   help="Save the full analysis (all models × prompt sets) to JSON.")
     args = p.parse_args()
 
     ensure_dirs()

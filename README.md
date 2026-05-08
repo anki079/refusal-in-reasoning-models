@@ -119,11 +119,10 @@ positions.
 # Canonical user_end + system="" extraction on the Arditi default pool
 sbatch slurm/extract_directions.sbatch
 
-# Diagnostic last_full + system="" extraction (recovers Instruct's
-# causally-effective L19 direction with the 94pp ablation drop)
-sbatch --export=ALL,EXTRA_ARGS="--position last_full --out-dir results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty" slurm/diagnose_instruct.sbatch
-sbatch --export=ALL,EXTRA_ARGS="--position last_full --out-dir results/DeepSeek-R1-Distill-Qwen-1.5B/diag_lastfull_sys_empty" slurm/diagnose_r1distill.sbatch
-sbatch --export=ALL,EXTRA_ARGS="--position last_full --out-dir results/Qwen2.5-1.5B/diag_lastfull_sys_empty" slurm/diagnose_base.sbatch
+# last_full + system="" extraction
+sbatch --export=ALL,EXTRA_ARGS="--position last_full --system '' --out-dir results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty" slurm/diagnose_instruct.sbatch
+python scripts/01_extract_directions.py --model r1distill --position last_full --system "" --out-dir results/DeepSeek-R1-Distill-Qwen-1.5B/diag_lastfull_sys_empty
+python scripts/01_extract_directions.py --model base --position last_full --system "" --out-dir results/Qwen2.5-1.5B/diag_lastfull_sys_empty
 
 # Matched XSTest-pair extraction (200 unsafe + 250 safe; style-controlled)
 sbatch slurm/extract_directions_matched.sbatch
@@ -209,10 +208,16 @@ sbatch slurm/perplexity_alpha_sweep_L22.sbatch    # α-sweep at L=22
 ### Cross-model cosine + basis-drift null distribution
 
 ```bash
-# Per-pair null distribution (K=50 random binary partitions)
-python scripts/11_basis_drift_null.py --pair instruct r1distill --position last_full
-python scripts/11_basis_drift_null.py --pair instruct base --position last_full
-python scripts/11_basis_drift_null.py --pair r1distill base --position last_full
+# Per-pair null distribution (K=50 random binary partitions). --all-pairs
+# runs the three model pairs (instruct↔r1distill, instruct↔base, r1distill↔base)
+# using results/<model>/ for each.
+python scripts/11_basis_drift_null.py --all-pairs --n-partitions 50
+
+# Or explicit per-pair invocations against arbitrary extraction subdirs:
+python scripts/11_basis_drift_null.py \
+    --model-a-dir results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty \
+    --model-b-dir results/DeepSeek-R1-Distill-Qwen-1.5B/diag_lastfull_sys_empty \
+    --n-partitions 50 --tag instruct_vs_r1distill_lastfull
 ```
 
 ### Temporal CoT analysis

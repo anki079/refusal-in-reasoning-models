@@ -7,19 +7,15 @@ def extract_activations(model_wrapper, instructions: list, batch_size: int = 8,
     """Extract residual-stream activations across all layers.
 
     position:
-        "user_end" — last user-instruction content token (cross-model comparable
-            when chat templates structurally differ).
-        "last_full" — last token of the chat-templated prompt (Arditi-style;
-            differs in semantic position between Qwen and R1-Distill).
-    system: passed to RefusalModel.format_prompt. Use a fixed value across models
-        for cross-model comparability.
+        "user_end" — last user-instruction content token.
+        "last_full" — last token of the chat-templated prompt.
+    system: passed to RefusalModel.format_prompt. Pass a fixed value across
+        models for cross-model comparability.
 
-    Captures the OUTPUT of each transformer block via register_forward_hook —
-    i.e. resid_post[L]. Note that the ablation hooks in interventions.py operate
-    on resid_pre[L] (forward_pre_hook), so when the same layer index is used for
-    both, the intervention happens one block earlier than the extraction site.
+    Captures the output of each transformer block via register_forward_hook
+    (i.e. resid_post[L]).
 
-    Returns: [n_prompts, n_layers, d_model] on CPU, in the source dtype (typically bf16).
+    Returns: [n_prompts, n_layers, d_model] on CPU, in the source dtype.
     """
     if position not in ("user_end", "last_full"):
         raise ValueError(f"Unknown position: {position}")

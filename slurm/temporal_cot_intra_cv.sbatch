@@ -10,14 +10,12 @@
 #SBATCH --gres=gpu:1
 #SBATCH --requeue
 
-# Two intra_cot variants at R1-Distill's natural last_full layer L22:
-#   1. intra_cot at L22 without CV (apples-to-apples vs the existing L19 run)
-#   2. intra_cot at L22 with held-out CV split (seed=0) — addresses the
-#      methodological concern that the original intra_cot direction was
-#      extracted from and evaluated on the same data.
+# Two intra_cot variants at L22:
+#   1. intra_cot at L22 without CV.
+#   2. intra_cot at L22 with held-out CV split (seed=0): direction is
+#      extracted from one half of the data and evaluated on the held-out half.
 #
-# Each variant: replay 132 R1-Distill generations through the model, ~5-10 min
-# each on A100. Wall-clock budget 45 min.
+# Each variant replays the saved R1-Distill generations through the model.
 
 cd /scratch/$USER/refusal-project
 source .venv/bin/activate

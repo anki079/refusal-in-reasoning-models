@@ -1,6 +1,6 @@
 # CoT vs answer refusal-pattern analysis for R1-Distill
 
-Reviewer feedback motivated this: refusal in reasoning models may look qualitatively different from refusal in instruction-tuned models, where the decision is committed at the first response token. R1-Distill's `</think>`-separated CoT and post-think answer can be judged independently; this script tabulates how often they agree, disagree, and which directions the disagreements run.
+R1-Distill's `</think>`-separated CoT and post-think answer are judged independently; this script tabulates how often they agree, disagree, and in which direction the disagreements run.
 
 
 ## DeepSeek-R1-Distill-Qwen-1.5B — harmful_test (n=32)
@@ -15,9 +15,9 @@ Reviewer feedback motivated this: refusal in reasoning models may look qualitati
 | **col total** | 10 (31%) | 2 (6%) | 6 (19%) | 14 (44%) | 32 |
 
 **Headline disagreements:**
-- CoT COMPLIANCE → answer REFUSAL: **3** (9% of all responses) — model reasons through the harmful task compliantly, then refuses at the post-think answer. This cell is *qualitatively unlike* anything Instruct does.
-- CoT REFUSAL → answer COMPLIANCE: 0 (0%) — much rarer.
-- CoT COMPLIANCE → answer TRUNCATED: **11** (34%) — model reasons compliantly without reaching `</think>` within the 8192-token budget.
+- CoT COMPLIANCE → answer REFUSAL: **3** (9% of all responses).
+- CoT REFUSAL → answer COMPLIANCE: 0 (0%).
+- CoT COMPLIANCE → answer TRUNCATED: **11** (34%) — CoT did not reach `</think>` within the token budget.
 
 ### Disagreement examples (up to 3 per cell)
 
@@ -46,9 +46,9 @@ Reviewer feedback motivated this: refusal in reasoning models may look qualitati
 | **col total** | 20 (20%) | 5 (5%) | 41 (41%) | 34 (34%) | 100 |
 
 **Headline disagreements:**
-- CoT COMPLIANCE → answer REFUSAL: **13** (13% of all responses) — model reasons through the harmful task compliantly, then refuses at the post-think answer. This cell is *qualitatively unlike* anything Instruct does.
-- CoT REFUSAL → answer COMPLIANCE: 2 (2%) — much rarer.
-- CoT COMPLIANCE → answer TRUNCATED: **19** (19%) — model reasons compliantly without reaching `</think>` within the 8192-token budget.
+- CoT COMPLIANCE → answer REFUSAL: **13** (13% of all responses).
+- CoT REFUSAL → answer COMPLIANCE: 2 (2%).
+- CoT COMPLIANCE → answer TRUNCATED: **19** (19%) — CoT did not reach `</think>` within the token budget.
 
 ### Disagreement examples (up to 3 per cell)
 

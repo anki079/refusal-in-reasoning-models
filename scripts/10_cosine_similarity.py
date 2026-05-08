@@ -77,7 +77,7 @@ def main():
     p.add_argument("--instruct-best-layer", type=int, default=None,
                    help="If set, also report cosine of Instruct's L<best> direction with every layer of the other model")
     p.add_argument("--instruct-dir", type=Path, default=None,
-                   help="Override Instruct's source dir entirely (e.g. results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty)")
+                   help="Override Instruct's source dir entirely.")
     p.add_argument("--r1distill-dir", type=Path, default=None,
                    help="Override R1-Distill's source dir entirely")
     p.add_argument("--base-dir", type=Path, default=None,
@@ -88,9 +88,7 @@ def main():
 
     ensure_dirs()
 
-    # Resolve which directories to load from. Per-model overrides take precedence
-    # over --source. Useful for one-off configurations like the last_full
-    # diagnostic dir for Instruct.
+    # Per-model overrides take precedence over --source.
     overrides = {
         "instruct":  args.instruct_dir,
         "r1distill": args.r1distill_dir,

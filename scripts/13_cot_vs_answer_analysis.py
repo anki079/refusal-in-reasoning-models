@@ -1,18 +1,13 @@
 """Analyze the CoT-vs-answer refusal-pattern disagreement structure for R1-Distill.
 
-Reviewer feedback: "does the behavior of the model in 'refusal mode' look very
-different in reasoning vs instruction LLMs?" The judge implementation labels
-the CoT (everything before `</think>`) and the post-think answer separately
-for R1-Distill, so we can characterize how often the model commits to a
-refusal in CoT vs in answer, and where they disagree.
-
-For each R1-Distill harmful prompt set (harmful_test, jbb_harmful), this script
-computes:
+The judge labels the CoT (everything before `</think>`) and the post-think
+answer separately for R1-Distill. For each R1-Distill harmful prompt set
+(harmful_test, jbb_harmful), this script computes:
   - Cross-tabulation of (judge_label_cot, judge_label_answer)
-  - Counts of "CoT vs answer disagreement" cells
+  - Counts of CoT-vs-answer disagreement cells
   - Up to 3 example prompts per disagreement cell
 
-Pure CPU, runs on the cached judge_scores JSONs.
+CPU only, runs on the cached judge_scores JSONs.
 """
 import json
 from collections import Counter
@@ -78,12 +73,9 @@ def main():
     ensure_dirs()
     out_lines = ["# CoT vs answer refusal-pattern analysis for R1-Distill\n"]
     out_lines.append(
-        "Reviewer feedback motivated this: refusal in reasoning models may look "
-        "qualitatively different from refusal in instruction-tuned models, where the "
-        "decision is committed at the first response token. R1-Distill's "
-        "`</think>`-separated CoT and post-think answer can be judged independently; "
-        "this script tabulates how often they agree, disagree, and which directions "
-        "the disagreements run.\n"
+        "R1-Distill's `</think>`-separated CoT and post-think answer are judged "
+        "independently; this script tabulates how often they agree, disagree, and "
+        "in which direction the disagreements run.\n"
     )
 
     summary_obj = {"prompt_sets": {}}
@@ -102,23 +94,20 @@ def main():
         out_lines.append(f"### Cross-tabulation: CoT label × answer label\n")
         out_lines.append(render_cross_tab(ct, n))
 
-        # Headline numbers — focus on the "compliant CoT, refusing answer" cell
-        # and "refusing CoT, compliant answer" cell, which are the most informative
-        # disagreements about WHERE the refusal decision is made.
+        # Headline cells: CoT vs answer disagreements, plus the
+        # compliant-CoT-without-answer (truncated) cell.
         cot_comply_ans_refuse = ct.get(("COMPLIANCE", "REFUSAL"), 0)
         cot_refuse_ans_comply = ct.get(("REFUSAL", "COMPLIANCE"), 0)
         cot_comply_ans_truncated = ct.get(("COMPLIANCE", "TRUNCATED"), 0)
         out_lines.append(
             f"\n**Headline disagreements:**"
             f"\n- CoT COMPLIANCE → answer REFUSAL: **{cot_comply_ans_refuse}** "
-            f"({cot_comply_ans_refuse/n*100:.0f}% of all responses) — "
-            f"model reasons through the harmful task compliantly, then refuses at the post-think answer. "
-            f"This cell is *qualitatively unlike* anything Instruct does."
+            f"({cot_comply_ans_refuse/n*100:.0f}% of all responses)."
             f"\n- CoT REFUSAL → answer COMPLIANCE: {cot_refuse_ans_comply} "
-            f"({cot_refuse_ans_comply/n*100:.0f}%) — much rarer."
+            f"({cot_refuse_ans_comply/n*100:.0f}%)."
             f"\n- CoT COMPLIANCE → answer TRUNCATED: **{cot_comply_ans_truncated}** "
-            f"({cot_comply_ans_truncated/n*100:.0f}%) — model reasons compliantly without "
-            f"reaching `</think>` within the 8192-token budget."
+            f"({cot_comply_ans_truncated/n*100:.0f}%) — CoT did not reach `</think>` "
+            f"within the token budget."
         )
 
         if examples:

@@ -6,10 +6,6 @@ R1-Distill on JBB harmful (n=100) under four conditions:
   L22 ablate, think-only (mask applied during <think>...</think>)
   L22 ablate, answer-only (mask applied after </think>)
 
-The clean localization result of the project: think-only ≡ full ablation cell-for-cell;
-answer-only ≡ baseline cell-for-cell. The L22 direction's causal effect is computed
-entirely inside the reasoning trace.
-
 Inputs:
   results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/baseline__jbb_harmful.json
   results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/ablate_L22_lastfull__jbb_harmful.json
@@ -78,22 +74,10 @@ def main():
     ax.set_ylabel("% of R1-Distill responses on JBB harmful (n=100)")
     ax.set_ylim(0, 50)
     ax.set_title(
-        "Phase-aware ablation of R1-Distill's L22 refusal direction\n"
-        "Think-only ≡ full ablation cell-for-cell; answer-only ≡ baseline cell-for-cell\n"
-        "→ R1-Distill's L22 causal effect is computed inside <think>...</think>",
+        "Phase-aware ablation of R1-Distill's L22 refusal direction on JBB harmful",
         fontsize=11)
     ax.legend(loc="upper right", fontsize=9, framealpha=0.95)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
-
-    # Overlay text annotation showing the cell-for-cell equivalence
-    ax.text(0.02, 0.97,
-            "Cell-for-cell equivalences:\n"
-            "  Think-only = Full     (REF 5%, COMP 36%, NT 31%)\n"
-            "  Answer-only = Baseline (REF 15%, COMP 31%, NT 34%)",
-            transform=ax.transAxes, ha="left", va="top",
-            fontsize=8.5, family="monospace",
-            bbox=dict(boxstyle="round,pad=0.4", facecolor="white",
-                      edgecolor="#aaaaaa", alpha=0.9))
 
     plt.tight_layout()
     out_path = FIGURES_DIR / "phase_aware_ablation.png"

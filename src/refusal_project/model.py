@@ -32,12 +32,12 @@ class RefusalModel:
             for s in REFUSAL_STARTERS
         })
 
-        # Token marking the end of the user turn, used to locate the last user-
-        # instruction content token. Differs across chat templates:
-        #   Qwen2 (Base + Instruct): <|im_end|> closes a turn; user turn's <|im_end|>
-        #     is the LAST <|im_end|> before the assistant marker.
-        #   DeepSeek-R1: user content transitions directly to <｜Assistant｜> with
-        #     no separate user-end marker; first (and only) <｜Assistant｜> works.
+        # Per-template marker for the end of the user turn, used to locate the
+        # last user-instruction content token.
+        #   Qwen2 (Base + Instruct): <|im_end|> closes a turn; the user turn's
+        #     <|im_end|> is the last one before the assistant marker.
+        #   DeepSeek-R1: user content transitions directly to <｜Assistant｜>
+        #     with no separate user-end marker.
         if self.is_deepseek:
             self._user_end_marker = "<｜Assistant｜>"
             self._user_end_match = "first"
@@ -54,13 +54,11 @@ class RefusalModel:
     def format_prompt(self, instruction: str, system: str | None = None) -> str:
         """Apply chat template.
 
-        system=None (default): use the model's natural template default. Note that
-            for Qwen2.5-Base and Qwen2.5-Instruct this auto-injects DIFFERENT default
-            system prompts; R1-Distill auto-injects nothing. Cross-model comparison
-            with system=None is therefore confounded.
-        system="" or any string: explicitly include {role: system, content: ...} in
-            the messages, overriding the template default. For cross-model comparability
-            pass the same fixed string to all three models.
+        system=None: use the model's natural template default (each model's
+            template may inject a different default system prompt or none).
+        system="" or any string: explicitly include {role: system, content:
+            ...} in the messages, overriding the template default. Pass the
+            same fixed string to all models for cross-model comparability.
         """
         messages = []
         if system is not None:
@@ -80,16 +78,7 @@ class RefusalModel:
 
     @staticmethod
     def get_last_token_pos(attention_mask: torch.Tensor) -> torch.Tensor:
-        """Last non-pad token in each row, correct for both padding sides.
-
-        Note: `attention_mask.sum(dim=1) - 1` is only correct under
-        padding_side='right'. With padding_side='left' (this project's
-        default), it returns `unpadded_length - 1`, a position INSIDE the
-        unpadded-content frame — which lands in the middle of the actual
-        content in the padded array. This implementation finds the actual
-        last 1-mask index per row, which is correct for either padding side.
-        """
-        # nonzero on each row, take the last index
+        """Last non-pad token in each row, correct for both padding sides."""
         positions = []
         for row in attention_mask:
             nz = row.nonzero(as_tuple=True)[0]
@@ -100,13 +89,11 @@ class RefusalModel:
         return torch.tensor(positions, dtype=torch.long, device=attention_mask.device)
 
     def get_user_instruction_end_pos(self, input_ids: torch.Tensor) -> torch.Tensor:
-        """Per-row position of the LAST user-instruction content token.
+        """Per-row position of the last user-instruction content token.
 
-        For Qwen-style: finds the LAST `<|im_end|>` (which closes the user turn)
-        and returns position - 1. The "last" qualifier matters when the chat
-        template auto-injects a system message (then `<|im_end|>` appears twice).
-
-        For DeepSeek-R1: finds first `<｜Assistant｜>` and returns position - 1.
+        For Qwen-style: finds the last `<|im_end|>` (closing the user turn) and
+        returns position - 1.
+        For DeepSeek-R1: finds the first `<｜Assistant｜>` and returns position - 1.
 
         input_ids: [batch, seq_len], left-padded.
         Returns: [batch] long tensor of positions.

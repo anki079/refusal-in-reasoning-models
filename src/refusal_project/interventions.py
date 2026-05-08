@@ -3,13 +3,7 @@ import torch
 
 def ablation_hook_pair(model_wrapper, layer_idx: int, direction: torch.Tensor):
     """Single-layer ablation: project `direction` out of the residual stream at
-    layer_idx's INPUT (resid_pre[layer_idx]) via forward_pre_hook.
-
-    NOTE: directions extracted by extract_activations capture the OUTPUT of a
-    layer (resid_post[L] = resid_pre[L+1]). When the same numerical layer index
-    is used for both extraction and ablation, the intervention happens one
-    transformer block earlier than the extraction site. This matches the
-    Arditi-style convention and is internally consistent.
+    layer_idx's input (resid_pre[layer_idx]) via forward_pre_hook.
 
     Returns (module, hook_fn) suitable for the fwd_hooks= kwarg in
     generate_responses_incremental and measure_refusal_score.
@@ -24,11 +18,10 @@ def ablation_hook_pair(model_wrapper, layer_idx: int, direction: torch.Tensor):
 
 
 def all_layers_ablation_hooks(model_wrapper, direction: torch.Tensor):
-    """Project `direction` out of resid_pre[L] at EVERY layer L. Closer to the
-    weight-orthogonalization intervention from Arditi et al., where the model
-    can never write into the direction at any layer. Use this when single-layer
-    ablation gives a flat-near-zero ablation curve, to distinguish "no localized
-    mechanism" from "single-layer too weak."
+    """Project `direction` out of resid_pre[L] at every layer L, so the model
+    never writes into the direction at any layer (the activation-space
+    analogue of the weight-orthogonalization intervention from Arditi et al.,
+    2024).
 
     Returns list of (module, hook_fn) pairs for all layers.
     """
@@ -73,8 +66,7 @@ def additive_hook_pair(model_wrapper, layer_idx: int, direction: torch.Tensor,
     direction: typically a unit vector from another model's diff-of-means.
     alpha: scalar magnitude.
     scale_by_norm: multiply alpha by the per-batch mean ||x|| at the injection
-        layer. Important when source and target have very different residual-
-        stream norms (e.g. R1-Distill's middle-layer norms are ~10x Instruct's).
+        layer. Used when source and target have different residual-stream norms.
     """
     def hook_fn(module, args):
         x = args[0]

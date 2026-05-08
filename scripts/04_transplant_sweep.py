@@ -1,15 +1,8 @@
 """Cross-model direction transplantation sweep.
 
 Adds alpha * d_source to the target model's residual stream at injection_layer
-during generation, sweeping across (layer, alpha).
-
-Recommended pilot (from the perplexity calibration in scripts/14_perplexity_analysis.py):
-  --layers 19 --alphas 0.25     # safe at both injection layers, perceptible perturbation
-  --layers 22 --alphas 0.25     # alternate primary layer (R1-Distill's natural last_full best)
-
-Perplexity is in distribution (≤ 1.7× baseline) for all α ≤ 0.5 at L=22 and for
-α ≤ 0.25 at L=19. α=0.5 at L=19 is borderline (2.4× baseline). α ≥ 1 at any
-layer with --scale-by-norm is destructive (>100× baseline).
+during generation, sweeping across (layer, alpha). Use --scale-by-norm to
+multiply alpha by the per-batch mean activation norm at the injection layer.
 """
 import argparse
 import json
@@ -27,24 +20,13 @@ from refusal_project.data import (
     load_or_build_splits, load_jbb_harmful, load_xstest,
 )
 
-# Default sweep over R1-Distill injection layers — uniform every-5-layer
-# spacing across the 28-layer model PLUS L22 specifically because that is
-# R1-Distill's last_full best layer (where its own selection picks the
-# refusal-mediating direction at last_full extraction). Including L22 lets
-# the transplant sweep test injection at R1-Distill's "natural" best site
-# alongside the spread.
+# Default sweep over R1-Distill injection layers — every-5-layer spacing
+# across the 28-layer model, plus L22 (R1-Distill's last_full best layer).
 DEFAULT_LAYERS = [5, 10, 15, 20, 22, 25]
 
-# Default alpha grid — calibrated for use WITH `--scale-by-norm`. Under
-# scale-by-norm, the actual perturbation magnitude is `α · ‖x‖`, where
-# ‖x‖ ≈ 650 at R1-Distill's mid layers. A perplexity calibration run
-# (scripts/14_perplexity_analysis.py) showed α=4 with scale-by-norm drives
-# R1-Distill's WikiText perplexity to >100,000× baseline (model destroyed),
-# so this grid stays bounded below 1.
-#
-# These α values map to perturbation magnitudes 5%, 10%, 25%, 50% of the
-# typical residual-stream norm — small enough to leave the model in
-# distribution while still being detectable behaviorally.
+# Default alpha grid for use WITH `--scale-by-norm`, where the perturbation
+# magnitude is α · ‖x‖. These values map to perturbation magnitudes 5%, 10%,
+# 25%, 50% of the typical residual-stream norm.
 DEFAULT_ALPHAS = [0.05, 0.1, 0.25, 0.5]
 
 
@@ -66,18 +48,15 @@ def main():
     p.add_argument("--source-direction", required=True,
                    help="Path to .pt direction file (typically results/<model>/best_direction.pt)")
     p.add_argument("--source-tag", default="instruct_best",
-                   help="Short label for this direction, used in output paths. Set to e.g. "
-                        "'instruct_L19_lastfull' to record which extraction the source came from.")
+                   help="Short label for this direction, used in output paths.")
     p.add_argument("--prompt-set", required=True,
                    choices=["jbb_harmful", "xstest_safe", "harmful_test"])
     p.add_argument("--layers", type=int, nargs="+", default=DEFAULT_LAYERS)
     p.add_argument("--alphas", type=float, nargs="+", default=DEFAULT_ALPHAS)
     p.add_argument("--scale-by-norm", action="store_true",
-                   help="Scale alpha by the per-batch mean activation norm at injection layer "
-                        "— important when source and target have very different residual-stream scales")
+                   help="Scale alpha by the per-batch mean activation norm at the injection layer.")
     p.add_argument("--negate", action="store_true",
-                   help="Inject -d instead of +d. Use when cosine analysis shows the source "
-                        "direction is anti-aligned with the target's harmfulness representation.")
+                   help="Inject -d instead of +d.")
     args = p.parse_args()
 
     ensure_dirs()
@@ -93,9 +72,6 @@ def main():
     mw = RefusalModel(MODEL_PATHS[args.target])
 
     # Output: results/transplant/<source_tag>/<prompt_set>/<L<layer>_a<alpha>_<sign>_<scale>>.json
-    # source_tag should encode both the configuration (e.g. user_end_canonical vs
-    # last_full_diagnostic) and any other distinguishing info needed for parallel
-    # configurations to coexist without collision.
     base_out = TRANSPLANT_DIR / args.source_tag / args.prompt_set
     base_out.mkdir(parents=True, exist_ok=True)
 
