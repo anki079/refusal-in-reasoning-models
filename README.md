@@ -2,6 +2,8 @@
 
 **Authors:** Ankita Tripathi, Ali Alshehhi, Athul Radhakrishnan
 
+**Full paper:** [refusal_in_reasoning_models.pdf](refusal_in_reasoning_models.pdf)
+
 Mechanistic study of the refusal mechanism across three Qwen2.5-1.5B
 variants that share architecture but differ in training: a base model, a
 safety-aligned instruction-tuned model (Qwen2.5-1.5B-Instruct), and a
@@ -16,7 +18,7 @@ intervention form, plus a `</think>`-aware LLM-judge classifier for
 reasoning-model outputs and a basis-drift null distribution for cross-model
 cosine claims.
 
-## Findings (briefly)
+## Key Findings
 
 1. **Extraction position is decisive for Instruct.** The canonical
    `user_end` extraction selects a non-causally-effective L1 direction
@@ -94,11 +96,22 @@ Requires Python ≥ 3.12, a CUDA-capable GPU, and an NYU Greene–style SLURM
 allocation if running the full pipeline (sbatch headers hardcode account /
 partition; edit them for a different cluster).
 
+Recommended (uv — exact lockfile-pinned environment):
+
 ```bash
-cd LLMReasonersProject
+cd refusal-in-reasoning-models
+uv sync                            # creates .venv from uv.lock
+source .venv/bin/activate
+python scripts/00_bootstrap.py     # clones andyrdt/refusal_direction (dataset loaders)
+```
+
+Alternative (plain pip):
+
+```bash
+cd refusal-in-reasoning-models
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
-python scripts/00_bootstrap.py    # clones andyrdt/refusal_direction (dataset loaders)
+python scripts/00_bootstrap.py
 ```
 
 The `slurm/*.sbatch` wrappers default to `account=csci_ga_3033_131-2026sp`
