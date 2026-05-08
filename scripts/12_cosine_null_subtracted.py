@@ -1,33 +1,21 @@
 """Cross-model cosine heatmaps with per-cell null subtraction.
 
-Replaces the raw cross-layer cosine heatmaps from `10_cosine_similarity.py` with
-null-subtracted versions. The motivation: under last_full extraction the raw
-cosines are mostly in [-0.05, +0.25], so on a colormap fixed at [-1, +1] they
-read as nearly white and the meaningful structure is invisible. The null-
-subtracted version answers the question that actually matters for cross-model
-direction-mediation claims: "is this cosine larger than what you'd get from a
-random refusal-shaped direction at these layers?"
-
-Procedure (for each (model_A, model_B) pair and each cell (i, j)):
+For each (model_A, model_B) pair and each cell (i, j):
 
   1. Pool each model's activations: pool_A = cat(harmful_A, harmless_A).
-  2. K random binary partitions of the pooled set. When |pool_A| == |pool_B|
-     (same extraction for both models), we apply the SAME permutation to
-     both models — the strict basis-drift null from `11_basis_drift_null.py`,
-     which isolates basis correlation by holding the random "semantic split"
-     constant across models. When pool sizes differ (e.g. Instruct last_full
-     128 vs R1 matched 450), we partition each model independently — a
-     weaker null, flagged in the figure subtitle.
+  2. Run K random binary partitions of the pooled set. When |pool_A| ==
+     |pool_B|, apply the same permutation to both models (strict basis-drift
+     null). When pool sizes differ, partition each model independently
+     (weaker null, flagged in the figure subtitle).
   3. For each partition k and each layer L: random_dir_A[k, L] = unit-norm
      diff-of-means between the two halves at that layer.
   4. null_mean[i, j] = mean over k of cos(random_dir_A[k, i], random_dir_B[k, j]).
   5. diff[i, j] = actual_refusal_cosine[i, j] - null_mean[i, j].
 
-Output: three 28x28 diff heatmaps with diverging colormap centered on 0 and
-range [-0.3, +0.3]. Positive cells = cosine above what basis drift alone
-predicts. The dashed horizontal line marks Instruct's L19 reference layer.
+Output: 28x28 diff heatmaps with diverging colormap centered on 0, range
+[-0.3, +0.3]. Positive cells = cosine above what basis drift alone predicts.
 
-Three configurations regenerated, matching the prior raw-cosine figures:
+Three configurations:
   - all_lastfull_sys_empty   — all 3 models from diag_lastfull_sys_empty/
   - userend_correctedbest    — all 3 from canonical user_end/
   - instruct_lastfull_vs_others_matched — Instruct last_full vs R1/Base matched

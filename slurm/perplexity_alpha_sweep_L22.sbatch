@@ -10,17 +10,14 @@
 #SBATCH --gres=gpu:1
 #SBATCH --requeue
 
-# Perplexity sweep over the recalibrated α grid for Configuration B at the
-# alternative injection layer L=22 (R1-Distill's natural last_full best layer).
+# Perplexity α-sweep for Configuration B at injection layer L=22.
 # Parallel companion to slurm/perplexity_alpha_sweep.sbatch (which sweeps L=19).
 #
-# Source direction: Instruct's L19 direction (from last_full + system="" diagnostic
-# extraction). Injection target: R1-Distill at L=22 with --scale-by-norm.
+# Source direction: Instruct's L19 last_full + system="" direction.
+# Injection target: R1-Distill at L=22 with --scale-by-norm.
 #
-# Submit alongside the L=19 sweep:
+# Submit:
 #   sbatch slurm/perplexity_alpha_sweep_L22.sbatch
-#
-# 4 conditions × ~1 min each = ~5 min wall-clock.
 
 cd /scratch/$USER/refusal-project
 source .venv/bin/activate

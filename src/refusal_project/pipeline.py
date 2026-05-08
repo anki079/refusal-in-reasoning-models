@@ -17,20 +17,19 @@ def run_full_pipeline(model_path: str, splits: dict, out_dir=None,
     """End-to-end: extract directions, select best layer with harmless cap,
     measure baseline + ablated refusal on test set, save everything.
 
-    position: where to extract activations from in the prompt — "user_end"
-        (corrected default) or "last_full" (legacy).
-    system: cross-model comparability — pass the same fixed string to all three
-        models, or None to use each model's natural template default (note that
-        Qwen-Base and Qwen-Instruct auto-inject DIFFERENT defaults).
+    position: where to extract activations from in the prompt — "user_end" or
+        "last_full".
+    system: pass the same fixed string to all models for cross-model
+        comparability, or None to use each model's natural template default.
     harmless_cap: cap on how much harmless refusal is allowed to drop under
         ablation when selecting the best layer. None disables the cap and
         reduces to harmful-only minimization.
     ablation_all_layers: if True, project the candidate direction at every
-        layer's input during selection AND test eval (closer to Arditi's weight-
-        orthogonalization). If False, project only at the chosen layer's input.
+        layer's input during selection and test eval (the activation-space
+        analogue of weight orthogonalization in Arditi et al., 2024). If
+        False, project only at the chosen layer's input.
     skip_selection: if True, save directions/activations/metadata and stop.
-        Use for prompt sources where train==val==test (e.g. matched prompts on
-        a small curated set) — running selection on those would be meaningless.
+        Use for prompt sources where train==val==test.
 
     Saves under out_dir (default: results/<model_name>/):
         directions.pt, harmful_acts.pt, harmless_acts.pt, metadata.json

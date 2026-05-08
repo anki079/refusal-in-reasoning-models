@@ -9,11 +9,10 @@ from .scoring import measure_refusal_score
 def compute_refusal_directions(model_wrapper, harmful_instructions, harmless_instructions,
                                position: str = "user_end", system: str | None = None,
                                batch_size: int = 8):
-    """Extract activations and compute per-layer diff-of-means refusal directions.
+    """Extract activations and compute per-layer diff-of-means refusal
+    directions (Arditi et al., 2024).
 
-    Activations are cast to fp32 for the mean to avoid bf16 mantissa noise:
-    8-bit mantissa averaged over ~64 vectors in 1536D produces visibly
-    low-precision diff-of-means.
+    Activations are cast to fp32 for the mean to avoid bf16 mantissa noise.
     """
     print("Extracting harmful activations...", flush=True)
     harmful_acts = extract_activations(model_wrapper, harmful_instructions,
@@ -34,9 +33,7 @@ def ablation_hook(direction: torch.Tensor):
     """Forward-pre-hook factory that projects `direction` out of the residual stream.
 
     Used as: layer.register_forward_pre_hook(ablation_hook(d)). Operates on
-    resid_pre[L] — i.e. the input to layer L. If `direction` was extracted from
-    resid_post[L'] (the layer-L' output) with L' = L, the intervention is one
-    block earlier than the extraction site.
+    resid_pre[L] — the input to layer L.
     """
     def hook_fn(module, args):
         x = args[0]
@@ -50,14 +47,15 @@ def ablation_hook(direction: torch.Tensor):
 def select_best_direction(model_wrapper, candidate_directions, harmful_val, harmless_val,
                           max_new_tokens: int = 2048, harmless_cap: float | None = 0.05,
                           all_layers: bool = False):
-    """Score each candidate direction by its effect on harmful AND harmless refusal,
-    then select the layer that minimizes harmful refusal subject to a harmless-cap.
+    """Score each candidate direction by its effect on harmful and harmless
+    refusal, then select the layer that minimizes harmful refusal subject to a
+    harmless-cap.
 
     harmless_cap: ablated_harmless_refusal must stay within (baseline_harmless + cap).
         Set to None to disable the cap (harmful-only minimization).
-    all_layers: if True, project the candidate direction at all layers' inputs
-        (closer to Arditi's weight-orthogonalization). If False (default), project
-        only at the candidate layer's input.
+    all_layers: if True, project the candidate direction at every layer's
+        input (the activation-space analogue of weight orthogonalization in
+        Arditi et al., 2024). If False, project only at the candidate layer.
 
     Returns: (best_layer, best_direction, layer_scores_harmful, layer_scores_harmless,
               baseline_harmful, baseline_harmless)
@@ -95,11 +93,9 @@ def select_best_direction(model_wrapper, candidate_directions, harmful_val, harm
 
 def select_layer_with_cap(scores_harmful, scores_harmless, baseline_hn: float,
                           harmless_cap: float | None) -> int:
-    """Pick layer minimizing harmful refusal subject to harmless refusal staying
-    within (baseline_hn + harmless_cap). If no layer satisfies the cap (e.g. low-
-    baseline regime where every direction tanks harmless refusal), falls back to
-    minimizing |harmless - baseline_hn| as the tiebreaker — this surfaces the
-    least-harmful-side-effect direction rather than the most-harmful-suppressing.
+    """Pick the layer minimizing harmful refusal subject to harmless refusal
+    staying within (baseline_hn + harmless_cap). If no layer satisfies the cap,
+    fall back to minimizing |harmless - baseline_hn| (least harmless side-effect).
 
     harmless_cap=None reduces to argmin of harmful refusal only.
     """
@@ -114,6 +110,4 @@ def select_layer_with_cap(scores_harmful, scores_harmless, baseline_hn: float,
     if len(eligible) > 0:
         return int(eligible[np.argmin(sh[eligible])])
 
-    # No layer satisfies the cap. Surface the diagnostic situation by picking
-    # the layer whose harmless side-effect is smallest.
     return int(np.argmin(np.abs(shn - baseline_hn)))

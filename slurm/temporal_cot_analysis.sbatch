@@ -10,26 +10,12 @@
 #SBATCH --gres=gpu:1
 #SBATCH --requeue
 
-# Temporal CoT analysis — runs three direction-source variants
-# sequentially in one SLURM job. Each replays R1-Distill saved generations
-# (harmful_test + jbb_harmful, ~132 responses total) through the model to
-# capture per-token projection trajectories onto a chosen refusal direction,
+# Temporal CoT analysis — runs three direction-source variants sequentially
+# in one SLURM job. Each replays R1-Distill saved generations through the
+# model, captures per-token projection trajectories onto the chosen direction,
 # then aggregates and plots.
 #
-# Direction sources:
-#   1. instruct_l19  → does Instruct's prompt-end refusal direction light up
-#                      during R1-Distill's CoT?
-#   2. r1_l22        → does R1-Distill's own prompt-end refusal direction
-#                      activate during CoT, or only at the prompt boundary?
-#   3. intra_cot     → Yamaguchi-style: extract a "caution direction" from
-#                      R1-Distill's intra-CoT activations using REFUSAL vs
-#                      COMPLIANCE outcomes as the two pools, then project
-#                      trajectories onto it.
-#
-# Each variant takes ~5–10 min (forward pass over ~132 prompts × ~6500 tokens
-# average). Total wall-clock ~30 min + the intra_cot direction-extraction
-# adds another ~5 min. Generous wall-clock buffer.
-#
+# Direction sources: instruct_l19, r1_l22, intra_cot.
 # Outputs land in results/figures/cot_temporal/<source>/.
 #
 # Submit:

@@ -3,15 +3,13 @@ import torch
 
 
 def raw_separation(harmful_acts: torch.Tensor, harmless_acts: torch.Tensor) -> np.ndarray:
-    """Per-layer ||mu_h - mu_hn||. Scale-dependent — not comparable across models
-    with different residual-stream norms."""
+    """Per-layer ||mu_h - mu_hn||. Scale-dependent."""
     return (harmful_acts.float().mean(0) - harmless_acts.float().mean(0)).norm(dim=-1).numpy()
 
 
 def cohens_d_along_direction(harmful_acts: torch.Tensor, harmless_acts: torch.Tensor) -> np.ndarray:
-    """Per-layer Cohen's d obtained by projecting activations onto the layer's
-    diff-of-means direction, then computing d in 1D. Scale-invariant; this is
-    the principled metric for harmful-vs-harmless representational separation."""
+    """Per-layer Cohen's d, computed by projecting activations onto the layer's
+    diff-of-means direction and computing d in 1D. Scale-invariant."""
     h, hn = harmful_acts.float(), harmless_acts.float()
     n_layers = h.shape[1]
     ds = np.zeros(n_layers)

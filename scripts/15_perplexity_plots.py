@@ -2,16 +2,12 @@
 `results/figures/perplexity/`.
 
 Two plots:
-  1. Perplexity vs α curve, Configuration B at L=19 and L=22 (log-log).
-     Shows the in-distribution band (≤2× baseline), the recommended pilot
-     point (α=0.25), and the sharp transition to capability collapse
-     between α=0.5 and α=4.
-  2. Bar chart on a log y-axis comparing representative conditions:
-     baselines + ablations + calibrated pilot point + destructive
-     α=4 reference. Demonstrates the report's three perplexity-control
-     stories in one panel.
+  1. Perplexity vs α curve, Configuration B at L=19 and L=22 (log-log),
+     with an in-distribution band shaded at ≤2× baseline.
+  2. Bar chart on a log y-axis comparing baselines, ablations, and
+     selected additive conditions.
 
-Pure CPU. Reads the JSONs the perplexity sbatches wrote.
+CPU only. Reads the JSONs the perplexity sbatches wrote.
 """
 import argparse
 import glob
@@ -35,8 +31,7 @@ def load_all():
 
 def find_ppl(by_tag, layer: int, alpha: float):
     """Look up perplexity for an additive Configuration B intervention by
-    (layer, alpha). Robust to tag-string formatting since it filters on
-    the integer layer + float alpha fields stored in the JSON."""
+    (layer, alpha)."""
     for tag, d in by_tag.items():
         if (d.get("intervention") == "additive"
             and d.get("layer") == layer
@@ -87,7 +82,7 @@ def plot_alpha_sweep(by_tag, out_path: Path):
     ax.set_xlabel(r'$\alpha$  (with `--scale-by-norm`)', fontsize=11)
     ax.set_ylabel('WikiText-2 perplexity (log)', fontsize=11)
     ax.set_title('R1-Distill perplexity vs α — Configuration B transplant\n'
-                 'Source: Instruct L19 (last_full + system="")', fontsize=12)
+                 'Source: Instruct L19 last_full', fontsize=12)
     ax.grid(alpha=0.3, which='both', linewidth=0.4)
     ax.legend(fontsize=9, loc='upper left')
     ax.set_xlim(0.04, 6)
@@ -99,7 +94,7 @@ def plot_alpha_sweep(by_tag, out_path: Path):
 
 
 def plot_bar_chart(by_tag, out_path: Path):
-    """Bar chart on log y-axis: baselines + ablations + calibrated pilot + destructive ref."""
+    """Bar chart on log y-axis comparing baseline, ablation, and additive conditions."""
     conditions = [
         ("Instruct\nbaseline",
          by_tag["instruct_baseline"]["perplexity"], '#1f4e79'),
@@ -109,9 +104,9 @@ def plot_bar_chart(by_tag, out_path: Path):
          by_tag["r1distill_baseline"]["perplexity"], '#c0392b'),
         ("R1-Distill\n+ L22 ablation",
          by_tag["r1distill_ablate_L22"]["perplexity"], '#c0392b'),
-        ("R1-Distill\n+ Config B\n(L=19, α=0.25)\npilot",
+        ("R1-Distill\n+ Config B\n(L=19, α=0.25)",
          find_ppl(by_tag, 19, 0.25), '#3b7d3a'),
-        ("R1-Distill\n+ Config B\n(L=19, α=4)\ndestructive",
+        ("R1-Distill\n+ Config B\n(L=19, α=4)",
          find_ppl(by_tag, 19, 4.0), '#a85a5a'),
     ]
     conditions = [(l, p, c) for l, p, c in conditions if p is not None]
@@ -146,8 +141,8 @@ def plot_bar_chart(by_tag, out_path: Path):
     ax.set_xticks(range(len(conditions)))
     ax.set_xticklabels(labels, fontsize=9)
     ax.set_ylabel('WikiText-2 perplexity (log)', fontsize=11)
-    ax.set_title('Perplexity controls: ablations are clean, calibrated transplant is in distribution,\n'
-                 'original α=4 grid was destructive', fontsize=12)
+    ax.set_title('Perplexity controls across baselines, ablations, and additive conditions',
+                 fontsize=12)
     ax.grid(axis='y', alpha=0.3, which='both', linewidth=0.4)
     ax.set_axisbelow(True)
     ax.set_ylim(top=ppls[-1] * 8 if ppls[-1] > 1000 else None)

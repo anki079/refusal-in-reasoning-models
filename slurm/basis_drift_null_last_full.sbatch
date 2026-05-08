@@ -9,21 +9,12 @@
 #SBATCH --cpus-per-task=2
 #SBATCH --requeue
 
-# Basis-drift null distribution at last_full extraction position. Same protocol
-# as the canonical (user_end) basis-drift control already run, but reading
-# activations from each model's diag_lastfull_sys_empty/ directory instead of
-# the canonical results/<model>/.
+# Basis-drift null distribution at last_full extraction position, reading
+# activations from each model's diag_lastfull_sys_empty/ directory.
 #
-# PREREQUISITE: All three models must have been extracted at last_full WITH
+# Requires that all three models have been extracted at last_full *with*
 # selection (not --skip-selection) so each model's diag_lastfull_sys_empty/
 # has both activation tensors and a results.json with best_layer.
-#   - Instruct: already done (diag from earlier)
-#   - R1-Distill: re-run submitted as job array task 174277_2
-#   - Base:      re-run submitted as job array task 174278_0
-# Wait for both to complete before submitting this job.
-#
-# This script doesn't strictly need a GPU — script 11 is offline matrix work —
-# but the partition is GPU-typed; reserves a small CPU/RAM allocation only.
 #
 # Submit:
 #   sbatch slurm/basis_drift_null_last_full.sbatch
@@ -53,8 +44,7 @@ python scripts/11_basis_drift_null.py \
     --tag r1distill_vs_base_lastfull \
     --out-dir results/basis_drift_null
 
-# Aggregate into a single JSON for easy reading. The per-pair JSONs already
-# exist; this just concatenates them for the final-report writeup.
+# Aggregate the per-pair JSONs into a single combined JSON.
 python -c "
 import json
 from pathlib import Path

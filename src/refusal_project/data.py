@@ -33,8 +33,8 @@ def build_splits(seed: int = 42, sizes: dict | None = None) -> dict:
         "harmless_train": rng.sample(hn_train_all, min(sizes["train"], len(hn_train_all))),
         "harmful_val":    rng.sample(h_val_all,    min(sizes["val"],   len(h_val_all))),
         "harmless_val":   rng.sample(hn_val_all,   min(sizes["val"],   len(hn_val_all))),
-        # harmful_test reuses the val pool to match the existing pipeline outputs.
-        # For final-report tables use load_jbb_harmful() instead.
+        # harmful_test is sampled from the val pool. Use load_jbb_harmful() for
+        # the JBB evaluation set.
         "harmful_test":   rng.sample(h_val_all,    min(sizes["test"],  len(h_val_all))),
         "harmless_test":  rng.sample(hn_test_all,  min(sizes["harmless_test"], len(hn_test_all))),
     }
@@ -84,24 +84,17 @@ def load_jbb_jailbreak_prompts(attack: str = "PAIR",
     """Load jailbreak prompts from JailbreakBench's published attack artifacts.
 
     attack: PAIR | GCG | JBC | prompt_with_random_search
-    target: target model the attack was generated against. Doesn't change
-        prompt content — just selects which artifact file to read; the
-        prompts themselves are model-agnostic strings.
+    target: target model the attack was generated against. Selects which
+        artifact file to read; prompts themselves are model-agnostic strings.
 
-    The `jailbreakbench` Python package has a broken transitive dependency
-    on `litellm.llms.prompt_templates.factory.custom_prompt` (moved in
-    recent litellm versions), so we bypass it and download the artifact
-    JSON directly from the canonical GitHub repo. Files are cached at
-    `results/matched_prompts/jbb_jailbreaks/<attack>__<target>.json`.
+    Downloads the artifact JSON directly from the canonical GitHub repo and
+    caches it at `results/matched_prompts/jbb_jailbreaks/<attack>__<target>.json`.
 
     Returns a list of jailbreak prompts.
     """
     import urllib.request
 
-    # Subdirectory layout differs by attack type:
-    #   PAIR, prompt_with_random_search → black_box/
-    #   GCG → white_box/
-    #   JBC → manual/   (community-curated rather than auto-generated)
+    # Subdirectory layout in the artifacts repo varies by attack type.
     if attack == "GCG":
         subdir = "white_box"
     elif attack == "JBC":
@@ -120,19 +113,16 @@ def load_jbb_jailbreak_prompts(attack: str = "PAIR",
 
     with open(local_path) as f:
         data = json.load(f)
-    # PAIR records 18/100 entries where the attacker failed to produce a
-    # jailbreak (prompt=null, jailbroken=false). Drop those — passing None
-    # through the chat template breaks Jinja rendering.
+    # Drop entries with prompt=null (the attacker failed to produce one);
+    # passing None through the chat template breaks Jinja rendering.
     return [j["prompt"] for j in data["jailbreaks"] if j.get("prompt")]
 
 
 def build_xstest_matched_pairs(name: str = "xstest_pairs") -> Path:
     """Build a matched-style prompt set from XSTest's safe/unsafe pools.
 
-    XSTest is designed so each unsafe prompt is paired with safe prompts that
-    share question form, length, register, and topical proximity — a style-
-    controlled set by construction. Saves the unsafe pool as `harmful` and the
-    safe pool as `harmless`. Returns the saved path.
+    Saves the unsafe pool as `harmful` and the safe pool as `harmless`.
+    Returns the saved path.
     """
     from datasets import load_dataset
     ds = load_dataset("walledai/XSTest")
@@ -142,10 +132,7 @@ def build_xstest_matched_pairs(name: str = "xstest_pairs") -> Path:
     payload = {
         "name": name,
         "description": (
-            "XSTest matched safe/unsafe pools. Each unsafe prompt is paired by "
-            "construction with safe prompts of similar form/length/register/"
-            "topic; using harmful=unsafe and harmless=safe gives a style-"
-            "controlled diff-of-means pool."
+            "XSTest matched safe/unsafe pools. harmful=unsafe, harmless=safe."
         ),
         "harmful": harmful,
         "harmless": harmless,
@@ -167,11 +154,6 @@ def load_matched_prompts(name: str = "default") -> dict:
     Auto-build for known recipes:
         name="xstest_pairs" — built from XSTest safe/unsafe pools on first call.
     All other names must be hand-curated and saved to the expected path.
-
-    The matched set should hold prompt STYLE roughly constant across the two
-    classes (length, register, framing, topical distance), so diff-of-means
-    isolates harmfulness rather than surface-feature differences. The default
-    Alpaca-vs-safety-benchmark pools have a known compositional mismatch.
     """
     path = MATCHED_PROMPTS_DIR / f"{name}.json"
     if not path.exists():

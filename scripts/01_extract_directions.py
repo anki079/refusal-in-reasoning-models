@@ -1,10 +1,9 @@
-"""Extract refusal directions for one model.
+"""Extract refusal directions for one model (Arditi et al., 2024).
 
-Default behavior reproduces the corrected pipeline on Andy Arditi's pools.
-Pass --prompt-source matched:<name> to extract on a matched-style set
-(loaded via data.load_matched_prompts; auto-builds from XSTest if name is
-"xstest_pairs"). All methodology fixes from the audit are exposed as flags;
-defaults reflect the corrected methodology.
+Defaults to the harmful/harmless train/val/test pools shipped with the
+upstream refusal-direction repo. Pass --prompt-source matched:<name> to
+extract on a matched-style set (loaded via data.load_matched_prompts;
+auto-builds from XSTest if name is "xstest_pairs").
 """
 import argparse
 from pathlib import Path
@@ -24,9 +23,9 @@ def resolve_prompt_source(args):
     if src.startswith("matched:"):
         name = src.split(":", 1)[1]
         matched = load_matched_prompts(name)
-        # Matched prompts have no clean train/val/test split — use the same
-        # set in every slot. --skip-selection is required because per-layer
-        # ablation scoring on train==val is meaningless.
+        # Matched prompts have no separate train/val/test split — reuse the
+        # same set in every slot. --skip-selection is required because
+        # per-layer ablation scoring on train==val is meaningless.
         splits = {
             "harmful_train":  matched["harmful"],
             "harmless_train": matched["harmless"],
@@ -46,21 +45,22 @@ def main():
     p.add_argument("--model", required=True, choices=list(MODEL_PATHS))
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--prompt-source", default="default",
-                   help='"default" (Andy Arditi pools, train+val+test) '
+                   help='"default" (Arditi et al. pools, train+val+test) '
                         'or "matched:<name>" (loads results/matched_prompts/<name>.json; '
                         'auto-builds for name=xstest_pairs).')
     p.add_argument("--system", default=None,
                    help='System prompt. Omit for model-template default. Pass "" for empty system. '
                         'For cross-model comparability pass the same fixed string to all three models.')
     p.add_argument("--position", default="user_end", choices=["user_end", "last_full"],
-                   help="user_end = last user-instruction content token (default, model-agnostic). "
-                        "last_full = last token of the chat-formatted prompt (Arditi-style).")
+                   help="user_end = last user-instruction content token. "
+                        "last_full = last token of the chat-formatted prompt.")
     p.add_argument("--harmless-cap", type=float, default=0.05,
                    help="Layer-selection cap on harmless-refusal increase (default 0.05). "
                         "Pass a negative number to disable the cap (harmful-only minimization).")
     p.add_argument("--ablation-all-layers", action="store_true",
                    help="Project the candidate direction at every layer's input during selection "
-                        "and test eval. Closer to Arditi's weight-orthogonalization than single-layer.")
+                        "and test eval (the activation-space analogue of weight orthogonalization "
+                        "in Arditi et al., 2024).")
     p.add_argument("--skip-selection", action="store_true",
                    help="Save directions/activations/metadata only. Required for matched-prompt runs "
                         "where there is no held-out val set.")

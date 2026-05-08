@@ -11,9 +11,8 @@
 #SBATCH --array=0-2
 #SBATCH --requeue
 
-# Corrected-pipeline rerun on default pools (Andy Arditi train/val/test).
-# Uses --system "" across all three models for cross-model comparability so
-# results are directly comparable to the matched-prompt run.
+# Direction extraction on default pools across all three models, with
+# --system "" for cross-model comparability.
 #
 # Submit:
 #   sbatch slurm/extract_directions.sbatch
@@ -28,6 +27,6 @@ cd /scratch/$USER/refusal-project
 source .venv/bin/activate
 export HF_HOME=/scratch/$USER/huggingface
 
-echo "[$(date)] Extracting directions for $MODEL  (system='', corrected pipeline)"
+echo "[$(date)] Extracting directions for $MODEL (system='')"
 python scripts/01_extract_directions.py --model "$MODEL" --system "" ${EXTRA_ARGS}
 echo "[$(date)] Done."

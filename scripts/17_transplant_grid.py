@@ -1,21 +1,16 @@
-"""Transplant grid heatmap — Configuration B sweep + Configuration A negative control.
+"""Transplant grid heatmap — Configuration B sweep + Configuration A
+negative-control panel.
 
-Shows the 32 cells of Configuration B (Instruct L19 last_full direction injected
-into R1-Distill at (L, α) ∈ {19, 22} × {0.05, 0.1, 0.25, 0.5}) on JBB harmful
-(induction test) and XSTest safe (over-refusal control). The Configuration A
-negative-control cell (Instruct L1 user_end direction at the same (L=22, α=0.25))
-is rendered as an inset panel for direct comparison.
-
-Layout:
-  Top row:    JBB harmful — REFUSAL heatmap (induction success), n=100 per cell
-  Bottom row: XSTest safe — REFUSAL heatmap (over-refusal cost), n=250 per cell
-  Right:      Configuration A vs B at the working cell (paired bars)
+Configuration B: Instruct L19 last_full direction injected into R1-Distill
+at (L, α) ∈ {19, 22} × {0.05, 0.1, 0.25, 0.5}, evaluated on JBB harmful and
+XSTest safe.
+Configuration A: Instruct L1 user_end direction at (L=22, α=0.25), shown
+alongside Configuration B at the same cell.
 
 Inputs:
   results/judge_scores/transplant/last_full_diagnostic/{jbb_harmful,xstest_safe}/L<L>_a<a>_pos_scaled.json
   results/judge_scores/transplant/user_end_canonical/jbb_harmful/L22_a0.25_pos_scaled.json
-  results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/baseline__jbb_harmful.json (baseline)
-  results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/baseline__xstest_safe.json (baseline)
+  results/judge_scores/DeepSeek-R1-Distill-Qwen-1.5B/baseline__{jbb_harmful,xstest_safe}.json
 
 Output: results/figures/transplant_grid.png
 """
@@ -116,8 +111,7 @@ def negative_control_panel(ax):
     ax.set_xticklabels(cat_short)
     ax.set_ylabel("% of responses (n=100)")
     ax.set_ylim(0, max(max(base_vals), max(a_vals), max(b_vals)) + 12)
-    ax.set_title("Direction-specificity at (L=22, α=0.25) on JBB harmful\n"
-                 "Config A injects a non-causally-effective direction at the same cell",
+    ax.set_title("Configuration A vs B at (L=22, α=0.25) on JBB harmful",
                  fontsize=10)
     ax.legend(loc="upper right", fontsize=8.5)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
@@ -198,7 +192,7 @@ def main():
 
     fig.suptitle(
         "Cross-model direction transplant: Instruct's L19 last_full refusal direction → R1-Distill\n"
-        "Configuration B sweep over (layer, α) with --scale-by-norm; Configuration A negative control at the working cell",
+        "Configuration B sweep over (layer, α) with --scale-by-norm; Configuration A panel at the working cell",
         fontsize=12, y=0.98)
 
     out_path = FIGURES_DIR / "transplant_grid.png"

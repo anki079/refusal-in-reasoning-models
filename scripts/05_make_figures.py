@@ -1,17 +1,11 @@
-"""Regenerate Figures 1 (separation) and 2 (representation vs causal) from
-saved tensors, using the corrected Cohen's-d-along-direction metric. Adds
-bootstrap CI bands (resampled over the prompt axis, K=200) around each
-per-layer curve in the representation panels.
+"""Render the layerwise-separation and representation-vs-causal figures from
+saved tensors, using Cohen's-d-along-direction. Adds bootstrap CI bands
+(resampled over the prompt axis, K=200) around each per-layer curve in the
+representation panels.
 
-This version shows BOTH the canonical user_end + system="" extraction AND the
-diagnostic last_full + system="" extraction side-by-side. The user_end view is
-what the canonical Arditi-style pipeline produces (and is the layer the
-selection procedure picks); the last_full view recovers the project's true
-causally-effective refusal directions (Instruct L19 with 94-pp ablation;
-R1-Distill L22 with full ablation; Base L15 noise-level only). Showing both
-is necessary because the user_end ablation curve alone (Instruct never below
-87.5%) reads as "no localized refusal mechanism" whereas the last_full curve
-shows the dramatic dips that are the project's central causal evidence.
+Two extraction positions are shown side-by-side:
+  user_end  — last user-instruction content token.
+  last_full — last token of the chat-formatted prompt.
 """
 import json
 import torch
@@ -25,8 +19,8 @@ from refusal_project.analysis import (
 N_BOOTSTRAPS = 200  # 95% CI shaded band
 
 # Where each extraction's tensors live, relative to RESULTS_DIR / model_name.
-USEREND_SUBDIR  = ""                          # canonical: tensors in model dir
-LASTFULL_SUBDIR = "diag_lastfull_sys_empty"   # diagnostic last_full extraction
+USEREND_SUBDIR  = ""                          # tensors in the model dir directly
+LASTFULL_SUBDIR = "diag_lastfull_sys_empty"   # last_full extraction subdir
 
 
 def _path(model_name, subdir, fname):
@@ -124,13 +118,13 @@ def main():
     _curve_panel(
         axes[0], models_specs, color_map, raw_separation,
         ylabel=r"$\|\mu_h - \mu_{hn}\|$",
-        title="Raw difference-of-means per layer — user_end + system=\"\" (canonical)",
+        title="Raw difference-of-means per layer — user_end + system=\"\"",
         subdir=USEREND_SUBDIR,
     )
     _curve_panel(
         axes[1], models_specs, color_map, raw_separation,
         ylabel=r"$\|\mu_h - \mu_{hn}\|$",
-        title="Raw difference-of-means per layer — last_full + system=\"\" (diagnostic)",
+        title="Raw difference-of-means per layer — last_full + system=\"\"",
         subdir=LASTFULL_SUBDIR,
     )
     plt.tight_layout()
@@ -146,7 +140,7 @@ def main():
     _curve_panel(
         axes[0, 0], models_specs, color_map, cohens_d_along_direction,
         ylabel="Cohen's d along diff-of-means",
-        title="Representation under user_end (canonical) — 1D Cohen's d (95% CI)",
+        title="Representation under user_end — 1D Cohen's d (95% CI)",
         subdir=USEREND_SUBDIR,
     )
     axes[0, 0].axhline(0.8, color='red', linestyle=':', alpha=0.4, label='|d|=0.8')
@@ -161,7 +155,7 @@ def main():
     _curve_panel(
         axes[1, 0], models_specs, color_map, cohens_d_along_direction,
         ylabel="Cohen's d along diff-of-means",
-        title="Representation under last_full (diagnostic) — 1D Cohen's d (95% CI)",
+        title="Representation under last_full — 1D Cohen's d (95% CI)",
         subdir=LASTFULL_SUBDIR,
     )
     axes[1, 0].axhline(0.8, color='red', linestyle=':', alpha=0.4, label='|d|=0.8')
