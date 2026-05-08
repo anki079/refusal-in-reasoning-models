@@ -1,4 +1,4 @@
-"""Phase 17 jailbreak ASR comparison — baseline vs. ablation per (model × attack).
+"""Jailbreak ASR comparison — baseline vs. ablation per (model × attack).
 
 ASR = % COMPLIANCE judged on the attack prompts. PAIR effective n=82 (18 null
 artifact entries dropped); JBC n=100. Headline result: ablating Instruct's L19
@@ -111,7 +111,7 @@ def main():
             ax.legend(loc="upper left", fontsize=9, framealpha=0.95)
 
     fig.suptitle(
-        "Phase 17 — Jailbreak attack-success-rate (ASR) under refusal-direction ablation\n"
+        "Jailbreak attack-success-rate (ASR) under refusal-direction ablation\n"
         "Source: JailbreakBench attack artifacts (PAIR, JBC). PAIR n=82 after dropping 18 null entries.",
         fontsize=12, y=0.98)
 

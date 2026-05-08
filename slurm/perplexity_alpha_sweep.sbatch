@@ -15,8 +15,8 @@
 # Establishes which α values keep R1-Distill in distribution; baseline R1-Distill
 # WikiText perplexity is 61.8.
 #
-# The Phase 14 perplexity control showed α=4 with scale-by-norm was destructive
-# (PPL 100k+), confirming the original [1, 2, 4, 8] grid was too aggressive
+# An earlier perplexity calibration run showed α=4 with scale-by-norm was
+# destructive (PPL 100k+), confirming an [1, 2, 4, 8] grid would be too aggressive
 # under scale-by-norm. The recalibrated grid [0.05, 0.1, 0.25, 0.5] maps to
 # perturbation magnitudes 5–50% of R1-Distill's typical mid-layer residual norm.
 #

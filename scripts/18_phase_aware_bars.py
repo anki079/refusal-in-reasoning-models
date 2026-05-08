@@ -1,4 +1,4 @@
-"""Phase 18 — phase-aware ablation four-way comparison.
+"""Phase-aware ablation four-way comparison.
 
 R1-Distill on JBB harmful (n=100) under four conditions:
   baseline (no intervention)
@@ -78,7 +78,7 @@ def main():
     ax.set_ylabel("% of R1-Distill responses on JBB harmful (n=100)")
     ax.set_ylim(0, 50)
     ax.set_title(
-        "Phase 18 — phase-aware ablation of R1-Distill's L22 refusal direction\n"
+        "Phase-aware ablation of R1-Distill's L22 refusal direction\n"
         "Think-only ≡ full ablation cell-for-cell; answer-only ≡ baseline cell-for-cell\n"
         "→ R1-Distill's L22 causal effect is computed inside <think>...</think>",
         fontsize=11)

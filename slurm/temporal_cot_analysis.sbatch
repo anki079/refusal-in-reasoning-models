@@ -10,7 +10,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH --requeue
 
-# Temporal CoT analysis (Phase 16) — runs three direction-source variants
+# Temporal CoT analysis — runs three direction-source variants
 # sequentially in one SLURM job. Each replays R1-Distill saved generations
 # (harmful_test + jbb_harmful, ~132 responses total) through the model to
 # capture per-token projection trajectories onto a chosen refusal direction,

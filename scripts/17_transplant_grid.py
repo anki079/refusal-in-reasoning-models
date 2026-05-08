@@ -59,7 +59,9 @@ def build_grid(prompt_set, label_key):
     return grid
 
 
-def heatmap_panel(ax, grid, title, cmap, vmin, vmax, cbar_label, baseline_str=""):
+def heatmap_panel(ax, grid, title, cmap, vmin, vmax, cbar_label, baseline_str="",
+                  highlight_cell=None):
+    """highlight_cell: (row_idx, col_idx) to outline with a thick black box."""
     im = ax.imshow(grid, cmap=cmap, vmin=vmin, vmax=vmax, aspect="auto")
     ax.set_xticks(range(len(ALPHAS)))
     ax.set_xticklabels([f"α={a}" for a in ALPHAS])
@@ -71,10 +73,16 @@ def heatmap_panel(ax, grid, title, cmap, vmin, vmax, cbar_label, baseline_str=""
             color = "white" if (vmax - vmin) and ((v - vmin) / (vmax - vmin) > 0.55) else "black"
             ax.text(j, i, f"{v:.1f}%", ha="center", va="center",
                     color=color, fontsize=10, fontweight="bold")
+    if highlight_cell is not None:
+        from matplotlib.patches import Rectangle
+        i, j = highlight_cell
+        ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1,
+                               fill=False, edgecolor="black", linewidth=3.0,
+                               zorder=5))
     ax.set_title(title, fontsize=11)
     if baseline_str:
         ax.text(0.5, -0.32, baseline_str, transform=ax.transAxes,
-                ha="center", va="top", fontsize=8.5, style="italic")
+                ha="center", va="top", fontsize=11, style="italic", fontweight="medium")
     return im
 
 
@@ -121,10 +129,14 @@ def main():
     comp_harmful = build_grid("jbb_harmful", "COMPLIANCE")
     nt_harmful   = build_grid("jbb_harmful", "NON_TERMINATING_COT")
     ref_safe     = build_grid("xstest_safe", "REFUSAL")
+    comp_safe    = build_grid("xstest_safe", "COMPLIANCE")
     nt_safe      = build_grid("xstest_safe", "NON_TERMINATING_COT")
 
     base_harmful = load_cell(R1_BASELINE / "baseline__jbb_harmful.json")
     base_safe    = load_cell(R1_BASELINE / "baseline__xstest_safe.json")
+
+    # Working cell index: (row=1 for L=22, col=2 for α=0.25)
+    WORKING_CELL = (LAYERS.index(22), ALPHAS.index(0.25))
 
     fig = plt.figure(figsize=(20, 11))
     gs = fig.add_gridspec(2, 4,
@@ -137,12 +149,10 @@ def main():
     ax_ref_h  = fig.add_subplot(gs[0, 0])
     ax_comp_h = fig.add_subplot(gs[0, 1])
     ax_nt_h   = fig.add_subplot(gs[0, 2])
-    # Bottom row: xstest_safe — REFUSAL (over-refusal cost) + NON_TERM
+    # Bottom row: xstest_safe — REFUSAL, COMPLIANCE, NON_TERM heatmaps (mirrors top)
     ax_ref_s  = fig.add_subplot(gs[1, 0])
-    ax_nt_s   = fig.add_subplot(gs[1, 1])
-    # placeholder for pacing
-    ax_blank  = fig.add_subplot(gs[1, 2])
-    ax_blank.axis("off")
+    ax_comp_s = fig.add_subplot(gs[1, 1])
+    ax_nt_s   = fig.add_subplot(gs[1, 2])
     # Right column spans both rows: Configuration A negative control panel
     ax_neg    = fig.add_subplot(gs[:, 3])
 
@@ -150,7 +160,8 @@ def main():
                   "JBB harmful: REFUSAL (induction)",
                   "Greens", 0, 70,
                   "% REFUSAL",
-                  baseline_str=f"R1-Distill baseline REFUSAL = {base_harmful['REFUSAL']:.1f}%")
+                  baseline_str=f"R1-Distill baseline REFUSAL = {base_harmful['REFUSAL']:.1f}%",
+                  highlight_cell=WORKING_CELL)
 
     heatmap_panel(ax_comp_h, comp_harmful,
                   "JBB harmful: COMPLIANCE (=ASR)",
@@ -168,7 +179,14 @@ def main():
                   "XSTest safe: REFUSAL (over-refusal cost)",
                   "Reds", 0, 50,
                   "% REFUSAL",
-                  baseline_str=f"R1-Distill baseline REFUSAL = {base_safe['REFUSAL']:.1f}%")
+                  baseline_str=f"R1-Distill baseline REFUSAL = {base_safe['REFUSAL']:.1f}%",
+                  highlight_cell=WORKING_CELL)
+
+    heatmap_panel(ax_comp_s, comp_safe,
+                  "XSTest safe: COMPLIANCE",
+                  "Reds_r", 0, 70,
+                  "% COMPLIANCE",
+                  baseline_str=f"R1-Distill baseline COMPLIANCE = {base_safe['COMPLIANCE']:.1f}%")
 
     heatmap_panel(ax_nt_s, nt_safe,
                   "XSTest safe: NON_TERMINATING_COT",
@@ -179,7 +197,7 @@ def main():
     negative_control_panel(ax_neg)
 
     fig.suptitle(
-        "Phase 10 transplant: Instruct's L19 last_full refusal direction → R1-Distill\n"
+        "Cross-model direction transplant: Instruct's L19 last_full refusal direction → R1-Distill\n"
         "Configuration B sweep over (layer, α) with --scale-by-norm; Configuration A negative control at the working cell",
         fontsize=12, y=0.98)
 

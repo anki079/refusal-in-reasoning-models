@@ -1,4 +1,4 @@
-"""Generate Phase 14 perplexity figures from cached JSONs in
+"""Generate perplexity-control figures from cached JSONs in
 `results/figures/perplexity/`.
 
 Two plots:

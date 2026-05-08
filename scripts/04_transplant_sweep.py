@@ -1,9 +1,9 @@
-"""Cross-model direction transplantation sweep — Experiment 2 of the midpoint plan.
+"""Cross-model direction transplantation sweep.
 
 Adds alpha * d_source to the target model's residual stream at injection_layer
 during generation, sweeping across (layer, alpha).
 
-Recommended pilot (from Phase 14 perplexity sweep, see PROGRESS.md):
+Recommended pilot (from the perplexity calibration in scripts/14_perplexity_analysis.py):
   --layers 19 --alphas 0.25     # safe at both injection layers, perceptible perturbation
   --layers 22 --alphas 0.25     # alternate primary layer (R1-Distill's natural last_full best)
 
@@ -39,10 +39,10 @@ DEFAULT_LAYERS = [5, 10, 15, 20, 22, 25]
 # scale-by-norm, the actual perturbation magnitude is `α · ‖x‖`, where ‖x‖ ≈ 650
 # at R1-Distill's mid layers. The pre-correction grid was [1, 2, 4, 8] which
 # under scale-by-norm would inject magnitudes 650, 1300, 2600, 5200 — far
-# larger than the residual stream's native scale. The Phase 14 perplexity
-# control confirmed α=4 with scale-by-norm drove R1-Distill's WikiText
-# perplexity to >100,000× baseline, i.e. the model was destroyed before any
-# refusal-induction signal could be measured.
+# larger than the residual stream's native scale. A perplexity calibration
+# run (scripts/14_perplexity_analysis.py) confirmed α=4 with scale-by-norm
+# drove R1-Distill's WikiText perplexity to >100,000× baseline, i.e. the
+# model was destroyed before any refusal-induction signal could be measured.
 #
 # The new grid maps to perturbation magnitudes 5%, 10%, 25%, 50% of the typical
 # residual norm — small enough to leave the model in distribution while still

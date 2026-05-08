@@ -1,16 +1,19 @@
-"""Generate the comprehensive meeting-summary PNG from cached analysis JSONs.
+"""Generate the comprehensive summary PNG from cached analysis JSONs.
 
 Inputs:
-  - results/figures/judge_validation_summary.json    (Phase 9b judge labels)
-  - results/figures/matched_vs_default_corrected.json (Phase 4 separation, apples-to-apples)
-  - results/figures/perplexity/*.json                (Phase 14 perplexity controls)
+  - results/figures/judge_validation_summary.json     (LLM-judge labels on
+                                                       final-eval generations)
+  - results/figures/matched_vs_default_corrected.json (matched vs default-pool
+                                                       Cohen's d separation)
+  - results/figures/perplexity/*.json                 (perplexity controls)
 
 Three panels in a single landscape figure:
-  Left   — stacked bars: judged behavior on JBB harmful per model (Phase 9 + 15 evidence)
-  Middle — Cohen's d per layer for all 3 models, matched vs corrected default (Phase 4 + 12)
-  Right  — perplexity bar chart: baselines + ablations + calibrated pilot + destructive α=4 (Phase 14)
+  Left   — stacked bars: judged behavior on JBB harmful per model
+  Middle — Cohen's d per layer for all 3 models, matched vs corrected default
+  Right  — perplexity bar chart: baselines + ablations + calibrated pilot +
+            destructive α=4 reference
 
-Plus a header with 4 headline findings and a footer with done/running/next status.
+Plus a header with the headline findings and a footer with project status.
 """
 import json
 from pathlib import Path
@@ -212,19 +215,19 @@ def main():
         f"②   Project's true refusal direction = Instruct L19 (last_full + system=\"\") with a 94-pp ablation drop, "
         f"alignment-specific (Base sanity check rules out chat-template artifact). R1-Distill counterpart: L22, clean "
         f"ablation (15.6% → 0% on selection). Both perplexity-targeted: ablations leave WikiText perplexity at 1.03× and "
-        f"1.01× baseline (Phase 14). The canonical user_end pipeline picks Instruct L1 with only 6-pp drop — *not* "
+        f"1.01× baseline. The canonical user_end pipeline picks Instruct L1 with only 6-pp drop — *not* "
         f"causally effective and not used downstream.",
 
         f"③   Cross-model refusal direction has refusal-specific signal beyond basis correlation. Instruct L19 ↔ "
         f"R1-Distill L22 cosine = +0.210, outside the 95% CI of a null distribution from random binary partitions "
-        f"(null mean +0.097, Δ = +0.114). Transplant sign empirically confirmed +α·d. Pilot α grid recalibrated "
-        f"to [0.05, 0.1, 0.25, 0.5]; original [1,2,4,8] with scale-by-norm was destructive (1722× baseline PPL).",
+        f"(null mean +0.097, Δ = +0.114). Transplant sign empirically confirmed +α·d. Transplant α grid calibrated "
+        f"to [0.05, 0.1, 0.25, 0.5]; an earlier [1,2,4,8] sweep with scale-by-norm was destructive (1722× baseline PPL).",
 
         f"④   Refusal pattern in R1-Distill is qualitatively unlike Instruct's. 13% of JBB-harmful responses have "
         f"CoT-COMPLIANCE → answer-REFUSAL (no Instruct analog — Instruct refuses from the first token); 19% have "
-        f"CoT-COMPLIANCE → TRUNCATED. Refusal commitment in R1-Distill is partially CoT-mediated, motivating two "
-        f"in-flight experiments: Phase 16 temporal trajectory analysis (per-token projection onto 3 direction "
-        f"sources) and Phase 18 phase-aware ablation (think-only vs answer-only L22 ablation on JBB harmful).",
+        f"CoT-COMPLIANCE → TRUNCATED. Refusal commitment in R1-Distill is partially CoT-mediated. Temporal trajectory "
+        f"analysis and phase-aware ablation localize R1-Distill's L22 causal effect entirely inside <think>...</think>: "
+        f"think-only ablation reproduces the full-rollout effect cell-for-cell while answer-only ablation matches baseline.",
     ]
     y0 = 0.78
     for i, b in enumerate(bullets):
@@ -245,24 +248,25 @@ def main():
     # --- Footer ---
     footer = fig.add_subplot(gs[2, :])
     footer.axis('off')
-    footer.text(0.015, 0.92,
-                "Done:  matched-prompt extraction (3 models) · LLM-judge across 5 prompt sets (15 conditions) · "
+    footer.text(0.015, 0.85,
+                "Methodology: matched-prompt extraction (3 models) · LLM-judge across 5 prompt sets (15 conditions) · "
                 "basis-drift null distribution at user_end (3 pairs) AND last_full (3 pairs) · diagnostic resolving "
                 "the L13 fragility (position=user_end was the lone cause; L19 recovered at last_full) · perplexity "
-                "controls (6 baseline + 8 α-sweep) · α-grid recalibrated · CoT-vs-answer cross-tab · bootstrap CIs in figures",
+                "controls (6 baseline + 8 α-sweep) · CoT-vs-answer cross-tab · bootstrap CIs in figures.",
                 ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
-    footer.text(0.015, 0.55,
-                "Running (14 SLURM jobs queued): Phase 16 temporal CoT analysis (1 job, 3 direction sources × 3 plots) · "
-                "Phase 17 jailbreak ASR — PAIR + JBC × 3 models, baseline + L19/L22 ablation (10 jobs) · "
-                "Phase 18 phase-aware ablation — R1-Distill L22 think-only vs answer-only vs full-rollout on JBB harmful (3 jobs)",
+    footer.text(0.015, 0.50,
+                "Mechanism: temporal CoT analysis (per-token projection onto 3 direction sources) + phase-aware "
+                "ablation localize R1-Distill's L22 causal effect to the <think> block (think-only ≡ full ablation; "
+                "answer-only ≡ baseline). Jailbreak ASR (PAIR + JBC × 3 models, baseline + L19/L22 ablation) "
+                "confirms Instruct's L19 mediates safety under adversarial pressure (+9.0 pp JBC, +19.5 pp PAIR).",
                 ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
-    footer.text(0.015, 0.18,
-                "Next:  judge the 13 generation outputs · build ASR comparison table (Phase 17) and four-way phase-localization "
-                "table (Phase 18: baseline vs full vs think-only vs answer-only refusal rates) · submit Phase 10 transplant pilots "
-                "— Configuration B at (L=19, α=0.25) and (L=22, α=0.25), Configuration A negative control at (L=19, α=0.25) · "
-                "final-report drafting (May 8). Activation patching (Phase 13) time-permitting.",
+    footer.text(0.015, 0.15,
+                "Cross-model transplant: Instruct's L19 last_full direction injected into R1-Distill at L=22, α=0.25 "
+                "(perplexity-safe at 1.13× baseline) raises JBB-harmful REFUSAL 15% → 59%, but raises XSTest-safe "
+                "REFUSAL 0.8% → 44.4% — direction-specific (Configuration A negative control = 8% REFUSAL) but not "
+                "safety-selective.",
                 ha='left', va='top', fontsize=9.5, transform=footer.transAxes,
                 style='italic', color='#3b3b3b')
 
