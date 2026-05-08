@@ -1,0 +1,50 @@
+[
+  {
+    "pair": "Qwen2.5-1.5B-Instruct_vs_DeepSeek-R1-Distill-Qwen-1.5B",
+    "model_a_dir": "/scratch/at6651/refusal-project/results/Qwen2.5-1.5B-Instruct",
+    "model_b_dir": "/scratch/at6651/refusal-project/results/DeepSeek-R1-Distill-Qwen-1.5B",
+    "n_partitions": 50,
+    "seed": 0,
+    "same_perm_null": true,
+    "actual_cosine_max": 0.6905515193939209,
+    "actual_cosine_min": -0.013514649122953415,
+    "null_mean_max": 0.5660786032676697,
+    "null_mean_min": 0.07852545380592346,
+    "diff_max": 0.19113367795944214,
+    "diff_min": -0.09564074873924255,
+    "diff_at_instruct_l19_argmax_b_layer": 17,
+    "diff_at_instruct_l19_argmax_value": 0.0627487301826477
+  },
+  {
+    "pair": "Qwen2.5-1.5B-Instruct_vs_Qwen2.5-1.5B",
+    "model_a_dir": "/scratch/at6651/refusal-project/results/Qwen2.5-1.5B-Instruct",
+    "model_b_dir": "/scratch/at6651/refusal-project/results/Qwen2.5-1.5B",
+    "n_partitions": 50,
+    "seed": 0,
+    "same_perm_null": true,
+    "actual_cosine_max": 0.9930809140205383,
+    "actual_cosine_min": 0.016987016424536705,
+    "null_mean_max": 0.9938247799873352,
+    "null_mean_min": 0.1162228137254715,
+    "diff_max": 0.13244026899337769,
+    "diff_min": -0.09923579543828964,
+    "diff_at_instruct_l19_argmax_b_layer": 24,
+    "diff_at_instruct_l19_argmax_value": 0.10614538192749023
+  },
+  {
+    "pair": "DeepSeek-R1-Distill-Qwen-1.5B_vs_Qwen2.5-1.5B",
+    "model_a_dir": "/scratch/at6651/refusal-project/results/DeepSeek-R1-Distill-Qwen-1.5B",
+    "model_b_dir": "/scratch/at6651/refusal-project/results/Qwen2.5-1.5B",
+    "n_partitions": 50,
+    "seed": 0,
+    "same_perm_null": true,
+    "actual_cosine_max": 0.6848992109298706,
+    "actual_cosine_min": 0.17846235632896423,
+    "null_mean_max": 0.5440436601638794,
+    "null_mean_min": 0.11570767313241959,
+    "diff_max": 0.18380844593048096,
+    "diff_min": -0.04133357107639313,
+    "diff_at_instruct_l19_argmax_b_layer": null,
+    "diff_at_instruct_l19_argmax_value": null
+  }
+]

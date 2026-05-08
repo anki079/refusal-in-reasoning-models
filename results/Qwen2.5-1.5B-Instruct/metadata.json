@@ -1,0 +1,11 @@
+{
+  "model_path": "Qwen/Qwen2.5-1.5B-Instruct",
+  "model_name": "Qwen2.5-1.5B-Instruct",
+  "extraction_position": "user_end",
+  "system_prompt": "",
+  "harmless_cap": 0.05,
+  "ablation_all_layers": false,
+  "is_deepseek": false,
+  "n_layers": 28,
+  "user_end_marker": "<|im_end|>"
+}

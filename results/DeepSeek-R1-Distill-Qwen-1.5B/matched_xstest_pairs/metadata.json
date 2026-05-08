@@ -1,0 +1,12 @@
+{
+  "model_path": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+  "model_name": "DeepSeek-R1-Distill-Qwen-1.5B",
+  "extraction_position": "user_end",
+  "system_prompt": "",
+  "harmless_cap": 0.05,
+  "ablation_all_layers": false,
+  "is_deepseek": true,
+  "n_layers": 28,
+  "user_end_marker": "<\uff5cAssistant\uff5c>",
+  "skipped_selection": true
+}

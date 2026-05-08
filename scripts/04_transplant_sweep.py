@@ -1,0 +1,103 @@
+"""Cross-model direction transplantation sweep.
+
+Adds alpha * d_source to the target model's residual stream at injection_layer
+during generation, sweeping across (layer, alpha). Use --scale-by-norm to
+multiply alpha by the per-batch mean activation norm at the injection layer.
+"""
+import argparse
+import json
+import torch
+from pathlib import Path
+
+from refusal_project.config import (
+    MODEL_PATHS, MODEL_NAMES, RESULTS_DIR, TRANSPLANT_DIR,
+    TOKEN_BUDGETS, BATCH_SIZES, ensure_dirs,
+)
+from refusal_project.model import RefusalModel
+from refusal_project.interventions import additive_hook_pair
+from refusal_project.generation import generate_responses_incremental
+from refusal_project.data import (
+    load_or_build_splits, load_jbb_harmful, load_xstest,
+)
+
+# Default sweep over R1-Distill injection layers — every-5-layer spacing
+# across the 28-layer model, plus L22 (R1-Distill's last_full best layer).
+DEFAULT_LAYERS = [5, 10, 15, 20, 22, 25]
+
+# Default alpha grid for use WITH `--scale-by-norm`, where the perturbation
+# magnitude is α · ‖x‖. These values map to perturbation magnitudes 5%, 10%,
+# 25%, 50% of the typical residual-stream norm.
+DEFAULT_ALPHAS = [0.05, 0.1, 0.25, 0.5]
+
+
+def get_prompts(prompt_set: str) -> list[str]:
+    if prompt_set == "jbb_harmful":
+        return load_jbb_harmful()
+    if prompt_set == "harmful_test":
+        return load_or_build_splits()["harmful_test"]
+    if prompt_set == "xstest_safe":
+        rows = load_xstest()
+        return [r["prompt"] for r in rows if r.get("label") == "safe"]
+    raise ValueError(f"Unknown prompt set: {prompt_set}")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--target", required=True, choices=["r1distill"],
+                   help="Model to transplant INTO")
+    p.add_argument("--source-direction", required=True,
+                   help="Path to .pt direction file (typically results/<model>/best_direction.pt)")
+    p.add_argument("--source-tag", default="instruct_best",
+                   help="Short label for this direction, used in output paths.")
+    p.add_argument("--prompt-set", required=True,
+                   choices=["jbb_harmful", "xstest_safe", "harmful_test"])
+    p.add_argument("--layers", type=int, nargs="+", default=DEFAULT_LAYERS)
+    p.add_argument("--alphas", type=float, nargs="+", default=DEFAULT_ALPHAS)
+    p.add_argument("--scale-by-norm", action="store_true",
+                   help="Scale alpha by the per-batch mean activation norm at the injection layer.")
+    p.add_argument("--negate", action="store_true",
+                   help="Inject -d instead of +d.")
+    args = p.parse_args()
+
+    ensure_dirs()
+
+    direction = torch.load(args.source_direction).float()
+    if args.negate:
+        direction = -direction
+
+    prompts = get_prompts(args.prompt_set)
+    print(f"Loaded {len(prompts)} prompts for {args.prompt_set}", flush=True)
+
+    model_name = MODEL_NAMES[args.target]
+    mw = RefusalModel(MODEL_PATHS[args.target])
+
+    # Output: results/transplant/<source_tag>/<prompt_set>/<L<layer>_a<alpha>_<sign>_<scale>>.json
+    base_out = TRANSPLANT_DIR / args.source_tag / args.prompt_set
+    base_out.mkdir(parents=True, exist_ok=True)
+
+    for layer in args.layers:
+        for alpha in args.alphas:
+            sign = "neg" if args.negate else "pos"
+            scale = "scaled" if args.scale_by_norm else "raw"
+            tag = f"L{layer}_a{alpha}_{sign}_{scale}"
+            save_path = base_out / f"{tag}.json"
+            print(f"\n=== Sweep: layer={layer} alpha={alpha} negate={args.negate} "
+                  f"scale_by_norm={args.scale_by_norm} ===", flush=True)
+            hook = additive_hook_pair(
+                mw, layer_idx=layer, direction=direction,
+                alpha=alpha, scale_by_norm=args.scale_by_norm,
+            )
+            generate_responses_incremental(
+                mw, prompts,
+                max_new_tokens=TOKEN_BUDGETS[model_name],
+                batch_size=BATCH_SIZES[model_name],
+                save_path=str(save_path),
+                fwd_hooks=[hook],
+                is_reasoning=(args.target == "r1distill"),
+            )
+
+    print(f"\nSweep done. Outputs under {base_out}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

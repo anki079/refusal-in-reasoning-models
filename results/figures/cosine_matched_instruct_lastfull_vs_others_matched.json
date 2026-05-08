@@ -1,0 +1,34 @@
+[
+  {
+    "pair": "Qwen2.5-1.5B-Instruct_vs_DeepSeek-R1-Distill-Qwen-1.5B",
+    "model_a_dir": "/scratch/at6651/refusal-project/results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty",
+    "model_b_dir": "/scratch/at6651/refusal-project/results/DeepSeek-R1-Distill-Qwen-1.5B/matched_xstest_pairs",
+    "n_partitions": 50,
+    "seed": 0,
+    "same_perm_null": false,
+    "actual_cosine_max": 0.2514350414276123,
+    "actual_cosine_min": -0.06815460324287415,
+    "null_mean_max": 0.011565270833671093,
+    "null_mean_min": -0.014725507237017155,
+    "diff_max": 0.2612449824810028,
+    "diff_min": -0.07056263834238052,
+    "diff_at_instruct_l19_argmax_b_layer": 25,
+    "diff_at_instruct_l19_argmax_value": 0.2350645810365677
+  },
+  {
+    "pair": "Qwen2.5-1.5B-Instruct_vs_Qwen2.5-1.5B",
+    "model_a_dir": "/scratch/at6651/refusal-project/results/Qwen2.5-1.5B-Instruct/diag_lastfull_sys_empty",
+    "model_b_dir": "/scratch/at6651/refusal-project/results/Qwen2.5-1.5B/matched_xstest_pairs",
+    "n_partitions": 50,
+    "seed": 0,
+    "same_perm_null": false,
+    "actual_cosine_max": 0.29536277055740356,
+    "actual_cosine_min": -0.07705594599246979,
+    "null_mean_max": 0.014674010686576366,
+    "null_mean_min": -0.014216776005923748,
+    "diff_max": 0.29563814401626587,
+    "diff_min": -0.07368943095207214,
+    "diff_at_instruct_l19_argmax_b_layer": 15,
+    "diff_at_instruct_l19_argmax_value": 0.1655745953321457
+  }
+]
